@@ -12034,10 +12034,10 @@ function renderUserBadge() {
   badge.innerHTML = `
     <div class="badge-main" onclick="toggleUserMenu(event)" title="${(CURRENT_USER.full_name || CURRENT_USER.email).replace(/"/g,'&quot;')}">
       <span class="avatar" style="background:${avatarColor}">${firstLetter}</span>
-      <span class="uname">${CURRENT_USER.full_name}</span>
+      <span class="uname">${_esc(CURRENT_USER.full_name)}</span>
     </div>
     <div class="user-menu" id="user_menu">
-      <div class="menu-name">${CURRENT_USER.full_name || CURRENT_USER.email}</div>
+      <div class="menu-name">${_esc(CURRENT_USER.full_name || CURRENT_USER.email)}</div>
       <button class="menu-logout" onclick="doLogout()">🔓 התנתק</button>
     </div>
   `;
