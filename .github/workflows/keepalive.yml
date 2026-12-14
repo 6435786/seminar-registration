@@ -11,6 +11,14 @@
 #      רק timestamp — 200 אמיתי דרך השער. ה-workflow נכשל אם אין 200, כדי
 #      שמייל הכישלון של GitHub ישמש אזעקה.
 #
+# ⚠️ לקח 2026-12-14 (מתקן את הקודם): הבעיה הייתה ה*כמות*, לא סוג הבקשה.
+#      התיעוד הרשמי: "typically a few user requests to the database each day
+#      over the previous week". בקשה אחת כל 3 ימים לא מספיקה — הפרויקט הושהה
+#      6 פעמים (אוג'–דצמ') למרות פינגים ירוקים עד הרגע האחרון.
+#      לכן: פעמיים ביום × 5 בקשות = ~10 בקשות למסד ביום.
+#      אין הבטחה מ-Supabase שזה מספיק; מייל הכישלון נשאר האזעקה.
+#      https://supabase.com/docs/guides/platform/free-project-pausing
+#
 # הערה: המפתח כאן הוא ה-anon key הציבורי (כבר חשוף ב-config.js בכוונה) — לא סוד.
 # בנוסף: GitHub מכבה תזמונים אחרי 60 יום בלי פעילות ב-repo, לכן הצעד האחרון
 #      דוחף commit קטן לענף 'keepalive' (לא נוגע ב-main) כדי לאפס את הספירה.
@@ -18,7 +26,8 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    - cron: '0 3 */3 * *'   # כל 3 ימים, 03:00 UTC
+    - cron: '17 5 * * *'    # כל יום 05:17 UTC
+    - cron: '17 17 * * *'   # כל יום 17:17 UTC (גיבוי — GitHub לפעמים מדלג על ריצה)
   workflow_dispatch: {}      # מאפשר גם הרצה ידנית מהטאב Actions
 
 permissions:
@@ -28,18 +37,23 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping keepalive_ping RPC (חייב 200 — פעילות אמיתית שנספרת)
+      - name: Ping keepalive_ping RPC x5 (צריך לפחות 3 תשובות 200)
         run: |
-          set -e
           BASE="https://qntepxfcjgpijrovqmev.supabase.co"
           KEY="sb_publishable_wn33JChf7dPtOTIWOFVRfA_EmESexE-"
-          CODE=$(curl -sS -o /tmp/ping.out -w "%{http_code}" -X POST \
-            "$BASE/rest/v1/rpc/keepalive_ping" \
-            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
-            -H "Content-Type: application/json" -d '{}')
-          echo "RPC: $CODE ($(cat /tmp/ping.out))"
-          if [ "$CODE" != "200" ]; then
-            echo "::error::keepalive_ping החזיר $CODE — הפרויקט מושהה או שה-RPC נשבר!"
+          OK=0
+          for i in 1 2 3 4 5; do
+            CODE=$(curl -sS -m 20 -o /tmp/ping.out -w "%{http_code}" -X POST \
+              "$BASE/rest/v1/rpc/keepalive_ping" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+              -H "Content-Type: application/json" -d '{}' || true)
+            echo "ping $i: $CODE ($(cat /tmp/ping.out 2>/dev/null))"
+            if [ "$CODE" = "200" ]; then OK=$((OK+1)); fi
+            sleep 3
+          done
+          echo "הצליחו: $OK/5"
+          if [ "$OK" -lt 3 ]; then
+            echo "::error::רק $OK/5 פינגים הצליחו — הפרויקט מושהה או שה-RPC נשבר!"
             exit 1
           fi
 
