@@ -2046,7 +2046,7 @@ function renderSeasonSelector() {
     const isActive = s.id === CURRENT_SEASON_ID;
     const isLive = s.is_current;
     return `<div class="item ${isActive ? 'active' : ''}" onclick="selectSeason(${s.id})">
-      <span>${s.name}${isActive ? ' ✓' : ''}</span>
+      <span>${_esc(s.name)}${isActive ? ' ✓' : ''}</span>
       ${isLive ? '<span class="badge-live">נוכחית</span>' : ''}
     </div>`;
   }).join('');
@@ -2058,7 +2058,7 @@ function renderSeasonSelector() {
 
   el.innerHTML = `
     <button class="season-btn ${past ? 'past' : ''}" onclick="toggleSeasonMenu(event)">
-      📅 ${curName} ▾
+      📅 ${_esc(curName)} ▾
     </button>
     <div class="season-menu">
       ${items}
@@ -2312,7 +2312,7 @@ function badge(text, kind='neutral') {
     'מקדמת': 'warn', 'לבירור': 'warn', 'ועדת רבנים': 'warn',
     'הסכמת הורים בלבד': 'warn', 'הסכמת סמינר בלבד': 'warn',
   }[text] || kind;
-  return `<span class="badge ${k}">${text}</span>`;
+  return `<span class="badge ${k}">${_esc(text)}</span>`;
 }
 
 function renderHeader() {
@@ -2463,11 +2463,11 @@ function openColFilter(iconEl, colKey) {
 function renderCell(col, r) {
   const v = r[col.key];
   if (col.badge) return badge(v);
-  if (col.bold) return `<b>${v || ''}</b>`;
+  if (col.bold) return `<b>${_esc(v || '')}</b>`;
   // עמודת מוסדות אחים — לחיץ, מציג טולטיפ
   if (col.siblings) {
     if (!r.sibling_count) return '<span style="color:var(--muted)">—</span>';
-    return `<span class="sib-cell" data-nid="${r.national_id}" title="לחץ לפרטי אחים">${v || ''} <span style="color:var(--muted); font-size:11px;">👥</span></span>`;
+    return `<span class="sib-cell" data-nid="${r.national_id}" title="לחץ לפרטי אחים">${_esc(v || '')} <span style="color:var(--muted); font-size:11px;">👥</span></span>`;
   }
   // תיבת סימון bool — ✓ אם true, — אם false. לחיצה בעריכה = toggle.
   if (col.edit && col.edit.type === 'bool') {
@@ -2485,9 +2485,9 @@ function renderCell(col, r) {
   }
   // ת.ז — אם לא תקינה, להציג בצבע שונה
   if ((col.key === 'national_id' || col.key === 'mother_national_id' || col.key === 'father_national_id') && v && !isValidIsraeliId(v)) {
-    return `<span style="color:#dc2626;" title="ת.ז לא תקינה לפי ספרת ביקורת">${v}</span>`;
+    return `<span style="color:#dc2626;" title="ת.ז לא תקינה לפי ספרת ביקורת">${_esc(v)}</span>`;
   }
-  return v == null ? '' : String(v);
+  return v == null ? '' : _esc(String(v));
 }
 
 // אימות ת.ז ישראלית — אלגוריתם רשמי של משרד הפנים
@@ -2593,7 +2593,7 @@ function openSiblingsPopup(nid) {
   document.getElementById('modal_body').innerHTML = `
     <div class="modal-header">
       <div style="flex:1">
-        <h2>👥 אחים/אחיות — ${r.family_name} ${r.first_name}</h2>
+        <h2>👥 אחים/אחיות — ${_esc(r.family_name)} ${_esc(r.first_name)}</h2>
         <div class="subtitle">${sibs.length} רשומות · ${groupList.length} מוסדות</div>
       </div>
       <button class="close" onclick="closeModal()" title="סגור">×</button>
@@ -2604,16 +2604,16 @@ function openSiblingsPopup(nid) {
           groupList.map(g => `
             <div style="margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #eef2f7;">
               <div style="font-weight: 700; color: var(--accent); margin-bottom: 6px;">
-                ${g.name}
-                ${g.code ? `<span style="color:var(--muted); font-weight:400; font-size:12px;"> · ${g.code}</span>` : ''}
-                ${g.category ? `<span class="pill good" style="margin-right:8px; font-size:11px;">${g.category}</span>` : ''}
+                ${_esc(g.name)}
+                ${g.code ? `<span style="color:var(--muted); font-weight:400; font-size:12px;"> · ${_esc(g.code)}</span>` : ''}
+                ${g.category ? `<span class="pill good" style="margin-right:8px; font-size:11px;">${_esc(g.category)}</span>` : ''}
               </div>
               <table style="width:100%; font-size:13px;">
                 <thead><tr><th>שם אח/אחות</th><th>כיתה</th></tr></thead>
                 <tbody>
                   ${g.siblings.map(s => `<tr>
-                    <td>${s.sibling_name || s.raw_text || '—'}</td>
-                    <td>${s.grade || '—'}</td>
+                    <td>${_esc(s.sibling_name || s.raw_text || '—')}</td>
+                    <td>${_esc(s.grade || '—')}</td>
                   </tr>`).join('')}
                 </tbody>
               </table>
@@ -3327,16 +3327,16 @@ function _renderSiblingsSection(r) {
     return `
       <div style="margin-bottom:14px;">
         <div style="font-weight:600; color:var(--deep); margin-bottom:6px; padding:4px 8px; background:#e0f2fe; border-radius:5px; display:inline-block;">
-          ${cat} <span style="color:var(--muted); font-weight:500;">(${list.length})</span>
+          ${_esc(cat)} <span style="color:var(--muted); font-weight:500;">(${list.length})</span>
         </div>
         <table style="width:100%; font-size:13px;">
           <thead><tr><th>שם</th><th>מוסד</th><th>סמל</th><th>כיתה</th><th>מין</th></tr></thead>
           <tbody>
             ${list.slice(0, 50).map(s => `<tr>
-              <td>${s.sibling_name || s.raw_text || ''}</td>
-              <td>${s.institution_name || ''}</td>
-              <td style="color:var(--muted)">${s.institution_code || ''}</td>
-              <td>${s.grade || ''}</td>
+              <td>${_esc(s.sibling_name || s.raw_text || '')}</td>
+              <td>${_esc(s.institution_name || '')}</td>
+              <td style="color:var(--muted)">${_esc(s.institution_code || '')}</td>
+              <td>${_esc(s.grade || '')}</td>
               <td>${s._gender ? (s._gender === 'בנים' ? '♂' : '♀') : ''}</td>
             </tr>`).join('')}
           </tbody>
@@ -3436,17 +3436,17 @@ async function loadTimelineForGirl(girl) {
       if (log.table_name === 'girls') what = '<b>הוספה למערכת</b>';
       else if (log.table_name === 'registrations') {
         const sem = newV.seminar_id ? semByID[newV.seminar_id] : null;
-        what = `<b>הוספת ${PREF_LABELS[newV.preference_order] || 'רישום'}</b>${sem ? ' → ' + sem.name : ''}`;
+        what = `<b>הוספת ${PREF_LABELS[newV.preference_order] || 'רישום'}</b>${sem ? ' → ' + _esc(sem.name) : ''}`;
       } else if (log.table_name === 'placements') {
         const sem = newV.seminar_id ? semByID[newV.seminar_id] : null;
-        what = `<b>שיבוץ נוצר</b>${sem ? ' → ' + sem.name : ''}`;
+        what = `<b>שיבוץ נוצר</b>${sem ? ' → ' + _esc(sem.name) : ''}`;
       }
     } else if (log.action === 'delete') {
       what = `<b>מחיקה</b> מ־${log.table_name}`;
     } else {
       const lines = changes.map(k => {
         const label = FIELD_LABELS[k] || k;
-        return `<span style="color:#64748b">${label}:</span> ${friendlyValue(k, oldV[k])} → <b>${friendlyValue(k, newV[k])}</b>`;
+        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
       });
       what = lines.join(' · ') || '<i>שינוי טכני</i>';
     }
@@ -3454,7 +3454,7 @@ async function loadTimelineForGirl(girl) {
     return `
       <div style="display:grid; grid-template-columns:130px 110px 1fr; gap:10px; padding:8px 10px; border-bottom:1px solid #f1f5f9; font-size:12px; align-items:start;">
         <div style="color:var(--muted)">${dt(log.created_at)}</div>
-        <div style="color:var(--deep); font-weight:600">${userName}</div>
+        <div style="color:var(--deep); font-weight:600">${_esc(userName)}</div>
         <div>${what}</div>
       </div>
     `;
@@ -3531,13 +3531,13 @@ function renderModalBody() {
       const isEmpty = displayValue == null || displayValue === '' || displayValue === false;
       const display = isEmpty ? '—' :
         (type === 'checkbox' ? (displayValue ? '✓ כן' : '—') : displayValue);
-      return `<label>${label}</label><div class="readonly${isEmpty ? ' empty' : ''}">${display}</div>`;
+      return `<label>${label}</label><div class="readonly${isEmpty ? ' empty' : ''}">${_esc(display)}</div>`;
     }
     if (type === 'enum') {
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
-          ${values.map(v => `<option value="${_esc(v)}" ${v === value ? 'selected' : ''}>${v}</option>`).join('')}
+          ${values.map(v => `<option value="${_esc(v)}" ${v === value ? 'selected' : ''}>${_esc(v)}</option>`).join('')}
         </select>`;
     }
     if (type === 'seminar') {
@@ -3545,7 +3545,7 @@ function renderModalBody() {
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
-          ${names.map(n => `<option value="${_esc(n)}" ${n === value ? 'selected' : ''}>${n}</option>`).join('')}
+          ${names.map(n => `<option value="${_esc(n)}" ${n === value ? 'selected' : ''}>${_esc(n)}</option>`).join('')}
         </select>`;
     }
     if (type === 'source_school') {
@@ -3553,11 +3553,11 @@ function renderModalBody() {
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
-          ${schools.map(s => `<option value="${s.id}" ${s.id === value ? 'selected' : ''}>${s.name}${s.institution_code?' ('+s.institution_code+')':''}</option>`).join('')}
+          ${schools.map(s => `<option value="${s.id}" ${s.id === value ? 'selected' : ''}>${_esc(s.name)}${s.institution_code?' ('+_esc(s.institution_code)+')':''}</option>`).join('')}
         </select>`;
     }
     if (type === 'textarea') {
-      return `<label>${label}</label><textarea data-field="${key}" rows="2">${value || ''}</textarea>`;
+      return `<label>${label}</label><textarea data-field="${key}" rows="2">${_esc(value || '')}</textarea>`;
     }
     if (type === 'checkbox') {
       return `<label>${label}</label>
@@ -3566,8 +3566,8 @@ function renderModalBody() {
     return `<label>${label}</label><input type="text" data-field="${key}" value="${_esc(value)}">`;
   };
 
-  const title = isNew ? '+ תלמידה חדשה' : `${r.family_name || ''} ${r.first_name || ''}`;
-  const subtitle = isNew ? 'מלא את הפרטים ולחץ "הוסף"' : `ת.ז ${r.national_id} · ${r.sector_bucket || ''}`;
+  const title = isNew ? '+ תלמידה חדשה' : `${_esc(r.family_name || '')} ${_esc(r.first_name || '')}`;
+  const subtitle = isNew ? 'מלא את הפרטים ולחץ "הוסף"' : `ת.ז ${_esc(r.national_id)} · ${_esc(r.sector_bucket || '')}`;
 
   // רישומים — 3 סוגים
   const regFor = (order) => (r._regs || []).find(x => x.preference_order === order) || {};
@@ -3935,10 +3935,10 @@ function renderOnlineUsersBox(container) {
   container.innerHTML = list.map(u => {
     const initial = (u.full_name || u.email || '?').trim().charAt(0).toUpperCase();
     return `
-      <span class="online-user-pill" title="${u.email}">
+      <span class="online-user-pill" title="${_esc(u.email)}">
         <span class="online-dot"></span>
-        <span class="online-initial">${initial}</span>
-        <span class="online-name">${u.full_name || u.email}</span>
+        <span class="online-initial">${_esc(initial)}</span>
+        <span class="online-name">${_esc(u.full_name || u.email)}</span>
       </span>
     `;
   }).join('');
@@ -4245,13 +4245,13 @@ function renderKanban() {
     const label = colLabels[s] || s;
     return `
       <div class="kanban-col" data-status="${_esc(s)}">
-        <h3><span>${label}</span><span class="count">${items.length}</span></h3>
+        <h3><span>${_esc(label)}</span><span class="count">${items.length}</span></h3>
         <div class="cards">
           ${items.map(r => `
-            <div class="kanban-card" draggable="true" data-nid="${r.national_id}">
-              <div class="name">${[r.family_name, r.first_name].filter(Boolean).join(' ')}</div>
-              <div class="meta">${r.sector_bucket || ''} · ${r.source_school_name || ''}</div>
-              ${r.placement_seminar ? `<div class="placement">📍 ${r.placement_seminar}</div>` : ''}
+            <div class="kanban-card" draggable="true" data-nid="${_esc(r.national_id)}">
+              <div class="name">${_esc([r.family_name, r.first_name].filter(Boolean).join(' '))}</div>
+              <div class="meta">${_esc(r.sector_bucket || '')} · ${_esc(r.source_school_name || '')}</div>
+              ${r.placement_seminar ? `<div class="placement">📍 ${_esc(r.placement_seminar)}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -5017,7 +5017,7 @@ async function renderManageLists() {
       if (f.type === 'template_file') {
         const has = !!item.file_path;
         const display = has
-          ? `<span title="${_esc(item.file_name || '')}" style="color:var(--accent);">✓ ${item.file_name || 'הועלה'}</span>`
+          ? `<span title="${_esc(item.file_name || '')}" style="color:var(--accent);">✓ ${_esc(item.file_name || 'הועלה')}</span>`
           : `<span style="color:var(--muted)">לא הועלה</span>`;
         const actions = editing
           ? `<button class="mini-btn" onclick="uploadTemplateFile(${item.id})" title="העלה/החלף קובץ">📤</button>` +
@@ -5056,21 +5056,21 @@ async function renderManageLists() {
       // שדות רגילים (text / enum)
       const val = item[f.key];
       if (!editing || f.readonly) {
-        cells.push(`<td class="val-cell">${val == null || val === '' ? '<span style="color:var(--muted)">—</span>' : val}</td>`);
+        cells.push(`<td class="val-cell">${val == null || val === '' ? '<span style="color:var(--muted)">—</span>' : _esc(val)}</td>`);
       } else {
         if (f.type === 'enum') {
           const values = f.values ? f.values : _getEnumByRef(f.valuesRef);
           cells.push(`<td class="val-cell editing">
-            <select onchange="saveListField('${tab.table}', ${item.id}, '${f.key}', this.value, '${_esc(val || '')}')">
+            <select data-old="${_esc(val || '')}" onchange="saveListField('${tab.table}', ${item.id}, '${f.key}', this.value, this.dataset.old)">
               <option value=""></option>
-              ${values.map(v => `<option value="${_esc(v)}" ${v === val ? 'selected' : ''}>${v}</option>`).join('')}
+              ${values.map(v => `<option value="${_esc(v)}" ${v === val ? 'selected' : ''}>${_esc(v)}</option>`).join('')}
             </select>
           </td>`);
         } else {
           cells.push(`<td class="val-cell editing">
-            <input type="text" value="${_esc(val || '')}"
-              onblur="saveListField('${tab.table}', ${item.id}, '${f.key}', this.value, '${_esc(val || '')}')"
-              onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value='${_esc(val || '')}';this.blur();}">
+            <input type="text" value="${_esc(val || '')}" data-old="${_esc(val || '')}"
+              onblur="saveListField('${tab.table}', ${item.id}, '${f.key}', this.value, this.dataset.old)"
+              onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.dataset.old;this.blur();}">
           </td>`);
         }
       }
@@ -5963,8 +5963,8 @@ function _renderNewRow(r, i, key) {
   const f = r.fileRow;
   return `<label style="display:flex; gap:10px; padding:5px 6px; border-bottom:1px solid #f1f5f9; cursor:pointer; align-items:center;">
     <input type="checkbox" ${r._selected ? 'checked' : ''} onchange="_toggleImportRow('${key}', ${i}, this.checked)" style="width:16px; height:16px;">
-    <span style="flex:1;"><b>${f.first_name || ''} ${f.family_name || ''}</b>
-      <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${f.national_id} · ${f.sector || '—'} · ${f.community || '—'}</span>
+    <span style="flex:1;"><b>${_esc(f.first_name || '')} ${_esc(f.family_name || '')}</b>
+      <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${_esc(f.national_id)} · ${_esc(f.sector || '—')} · ${_esc(f.community || '—')}</span>
     </span>
   </label>`;
 }
@@ -5981,8 +5981,8 @@ function _renderChangedRow(r, i, key) {
   return `<div style="border-bottom:1px solid #f1f5f9; padding:6px;">
     <label style="display:flex; gap:10px; cursor:pointer; align-items:center;">
       <input type="checkbox" ${r._selected ? 'checked' : ''} onchange="_toggleImportRow('${key}', ${i}, this.checked)" style="width:16px; height:16px;">
-      <span style="flex:1;"><b>${g.first_name || ''} ${g.family_name || ''}</b>
-        <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${g.national_id} · ${r.diffs.length} שינוי${r.diffs.length === 1 ? '' : 'ים'}</span>
+      <span style="flex:1;"><b>${_esc(g.first_name || '')} ${_esc(g.family_name || '')}</b>
+        <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${_esc(g.national_id)} · ${r.diffs.length} שינוי${r.diffs.length === 1 ? '' : 'ים'}</span>
       </span>
     </label>
     <div style="margin-right:26px; margin-top:4px; padding:4px 8px; background:#f8fafc; border-radius:4px;">${diffsHtml}</div>
@@ -5993,8 +5993,8 @@ function _renderArchiveRow(r, i, key) {
   const g = r.dbRow;
   return `<label style="display:flex; gap:10px; padding:5px 6px; border-bottom:1px solid #f1f5f9; cursor:pointer; align-items:center;">
     <input type="checkbox" ${r._selected ? 'checked' : ''} onchange="_toggleImportRow('${key}', ${i}, this.checked)" style="width:16px; height:16px;">
-    <span style="flex:1;"><b>${g.first_name || ''} ${g.family_name || ''}</b>
-      <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${g.national_id} · ${g.community || '—'}</span>
+    <span style="flex:1;"><b>${_esc(g.first_name || '')} ${_esc(g.family_name || '')}</b>
+      <span style="color:var(--muted); font-size:12px;"> · ת.ז. ${_esc(g.national_id)} · ${_esc(g.community || '—')}</span>
     </span>
   </label>`;
 }
@@ -7648,7 +7648,7 @@ async function _ec_renderParentsRecipients() {
           const checked = semSet.has(s);
           const count = afterStatus.filter(g => g.placement_seminar === s).length;
           return `<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; background:white; border-radius:6px; border:1px solid var(--border); cursor:pointer; font-size:12px; ${checked ? 'border-color:#22c55e; background:#dcfce7;' : ''}">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="_ec_toggleSeminarFilter('${_esc(s)}', this.checked)" style="margin:0;">
+            <input type="checkbox" ${checked ? 'checked' : ''} data-v="${_esc(s)}" onchange="_ec_toggleSeminarFilter(this.dataset.v, this.checked)" style="margin:0;">
             <span>${_esc(s)} <span style="color:var(--muted); font-size:11px;">(${count})</span></span>
           </label>`;
         }).join('')}
@@ -7663,8 +7663,8 @@ async function _ec_renderParentsRecipients() {
         ${allStatuses.map(s => {
           const checked = EC_STATE.statusFilters.includes(s);
           return `<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; background:white; border-radius:6px; border:1px solid var(--border); cursor:pointer; font-size:12px; ${checked ? 'border-color:var(--accent); background:#dbeafe;' : ''}">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="_ec_toggleStatusFilter('${_esc(s)}', this.checked)" style="margin:0;">
-            <span>${s}</span>
+            <input type="checkbox" ${checked ? 'checked' : ''} data-v="${_esc(s)}" onchange="_ec_toggleStatusFilter(this.dataset.v, this.checked)" style="margin:0;">
+            <span>${_esc(s)}</span>
           </label>`;
         }).join('')}
       </div>
@@ -7970,8 +7970,8 @@ async function _ec_renderSeminarRecipients() {
         ${(ENUM_STATUS || []).map(s => {
           const checked = EC_STATE.statusFilters.includes(s);
           return `<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; background:white; border-radius:6px; border:1px solid var(--border); cursor:pointer; font-size:12px; ${checked ? 'border-color:var(--accent); background:#dbeafe;' : ''}">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="_ec_toggleStatusFilterSem('${_esc(s)}', this.checked)" style="margin:0;">
-            <span>${s}</span>
+            <input type="checkbox" ${checked ? 'checked' : ''} data-v="${_esc(s)}" onchange="_ec_toggleStatusFilterSem(this.dataset.v, this.checked)" style="margin:0;">
+            <span>${_esc(s)}</span>
           </label>`;
         }).join('')}
       </div>
@@ -8169,8 +8169,8 @@ async function _ec_renderSchoolRecipients() {
         ${(ENUM_STATUS || []).map(s => {
           const checked = EC_STATE.statusFilters.includes(s);
           return `<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; background:white; border-radius:6px; border:1px solid var(--border); cursor:pointer; font-size:12px; ${checked ? 'border-color:var(--accent); background:#dbeafe;' : ''}">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="_ec_toggleStatusFilterSchool('${_esc(s)}', this.checked)" style="margin:0;">
-            <span>${s}</span>
+            <input type="checkbox" ${checked ? 'checked' : ''} data-v="${_esc(s)}" onchange="_ec_toggleStatusFilterSchool(this.dataset.v, this.checked)" style="margin:0;">
+            <span>${_esc(s)}</span>
           </label>`;
         }).join('')}
         <label style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; background:white; border-radius:6px; border:1px dashed var(--muted); cursor:pointer; font-size:12px; ${_emptyChecked ? 'border-color:var(--accent); background:#dbeafe;' : ''}">
@@ -10635,7 +10635,7 @@ async function showHistory(tab) {
     let girlContext = '';
     if (girlId && girlByID[girlId]) {
       const g = girlByID[girlId];
-      girlContext = ` — <span style="color:var(--accent-alt); font-weight:600;">${g.family_name || ''} ${g.first_name || ''}</span>`;
+      girlContext = ` — <span style="color:var(--accent-alt); font-weight:600;">${_esc(g.family_name || '')} ${_esc(g.first_name || '')}</span>`;
     } else if (girlId) {
       girlContext = ` — <span style="color:var(--muted)">בת #${girlId}</span>`;
     }
@@ -10652,7 +10652,7 @@ async function showHistory(tab) {
       if (changes.length === 0) return `<i>שינוי טכני${girlContext}</i>${importTag}`;
       const lns = changes.slice(0, 4).map(k => {
         const label = FIELD_LABELS[k] || k;
-        return `<span style="color:#64748b">${label}:</span> ${friendlyValue(k, oldV[k])} → <b>${friendlyValue(k, newV[k])}</b>`;
+        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
       });
       if (changes.length > 4) lns.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
       return `<b>עדכון${girlContext}</b>${importTag}<br><span style="font-size:12px">${lns.join(' · ')}</span>`;
@@ -10663,11 +10663,11 @@ async function showHistory(tab) {
       if (tn === 'registrations') {
         const order = newV.preference_order;
         const sem = newV.seminar_id ? semByID[newV.seminar_id] : null;
-        return `<b>הוספת ${PREF_LABELS[order] || 'רישום'}${girlContext}</b>${sem ? ' → ' + sem.name : ''}`;
+        return `<b>הוספת ${PREF_LABELS[order] || 'רישום'}${girlContext}</b>${sem ? ' → ' + _esc(sem.name) : ''}`;
       }
       if (tn === 'placements') {
         const sem = newV.seminar_id ? semByID[newV.seminar_id] : null;
-        return `<b>שיבוץ${girlContext}</b>${sem ? ' → ' + sem.name : ''}`;
+        return `<b>שיבוץ${girlContext}</b>${sem ? ' → ' + _esc(sem.name) : ''}`;
       }
       return `<b>הוספה ב־${tn}</b>`;
     }
@@ -10677,8 +10677,8 @@ async function showHistory(tab) {
     if (changes.length === 0) return `<i>שינוי טכני ב־${tn}${girlContext}</i>`;
     const lines = changes.slice(0, 4).map(k => {
       const label = FIELD_LABELS[k] || k;
-      const before = friendlyValue(k, oldV[k]);
-      const after = friendlyValue(k, newV[k]);
+      const before = _esc(friendlyValue(k, oldV[k]));
+      const after = _esc(friendlyValue(k, newV[k]));
       return `<span style="color:#64748b">${label}:</span> ${before} → <b>${after}</b>`;
     });
     if (changes.length > 4) lines.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
@@ -10814,7 +10814,7 @@ async function showHistory(tab) {
     return `
       <div class="feed-item" id="feed_item_${log.id}">
         <div class="feed-when">${dt(log.created_at)}</div>
-        <div class="feed-who">${userName}</div>
+        <div class="feed-who">${_esc(userName)}</div>
         <div class="feed-what">${describe(log)}${undoBtn}</div>
       </div>
     `;
@@ -11197,14 +11197,14 @@ async function openManageUsers() {
     <tr data-email="${_esc(u.email)}" class="${u.is_active ? '' : 'inactive'} ${isSuperAdminRow ? 'super-admin-row' : ''}">
       <td>${_esc(u.email)}</td>
       <td>
-        <span class="user-name-edit" onclick="editUserName('${_esc(u.email)}', this)" style="cursor:pointer; padding:3px 8px; border-radius:4px;" title="לחץ לעריכה">
+        <span class="user-name-edit" onclick="editUserName(this.closest('tr').dataset.email, this)" style="cursor:pointer; padding:3px 8px; border-radius:4px;" title="לחץ לעריכה">
           ${u.full_name ? _esc(u.full_name) : '<span style="color:var(--muted)">— לחץ להוספת שם</span>'}
         </span>
       </td>
       <td>
         ${isSuperAdminRow
           ? `<span class="pill" style="background:#fef3c7; color:#92400e; font-weight:700;">${ROLE_LABELS.super_admin}</span>`
-          : `<select onchange="updateUserRole('${u.email}', this.value)" ${selectDisabled ? 'disabled' : ''}>
+          : `<select onchange="updateUserRole(this.closest('tr').dataset.email, this.value)" ${selectDisabled ? 'disabled' : ''}>
               ${Object.entries(ASSIGNABLE_ROLES).map(([k, v]) =>
                 `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}
             </select>`}
@@ -11214,8 +11214,8 @@ async function openManageUsers() {
       <td style="text-align:center">
         ${cannotTouch ? '<span style="color:var(--muted); font-size:11px;">🛡 מוגן</span>' :
           isSelfRow ? '<span style="color:var(--muted); font-size:11px;">זה אתה</span>' :
-          `<button class="mini-btn" onclick="toggleUserActive('${u.email}', ${u.is_active})">${u.is_active ? 'השבת' : 'הפעל'}</button>
-           <button class="mini-btn danger" onclick="deleteUser('${u.email}')" title="מחק">×</button>`}
+          `<button class="mini-btn" onclick="toggleUserActive(this.closest('tr').dataset.email, ${u.is_active})">${u.is_active ? 'השבת' : 'הפעל'}</button>
+           <button class="mini-btn danger" onclick="deleteUser(this.closest('tr').dataset.email)" title="מחק">×</button>`}
       </td>
     </tr>`;
   }).join('');
@@ -11795,7 +11795,7 @@ async function openViewsPicker(btn, pop) {
     const canDelete = v.user_id === CURRENT_USER.id || isAdmin();
     return `
       <div style="display:flex; align-items:center; gap:4px; padding:4px 6px; border-radius:5px;" class="view-row">
-        <span style="flex:1; cursor:pointer; font-weight:500;" onclick="loadView(${v.id})">${v.name}</span>
+        <span style="flex:1; cursor:pointer; font-weight:500;" onclick="loadView(${v.id})">${_esc(v.name)}</span>
         ${v.is_shared ? '<span style="font-size:10px; color:#0c4a6e; background:#e0f2fe; padding:1px 6px; border-radius:3px;">משותפת</span>' : ''}
         ${canDelete ? `<button class="mini-btn danger" onclick="deleteView(${v.id})" title="מחק">×</button>` : ''}
       </div>
@@ -12421,8 +12421,8 @@ function _rep_openOrderPopover(idx) {
     });
     return display.map(v => `
       <div style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid #f1f5f9;">
-        <input type="number" min="1" value="${sort.order[v] || ''}" placeholder="-"
-               onchange="_rep_setValueOrder(${idx}, '${_esc(v).replace(/'/g, "\\'")}', this.value)"
+        <input type="number" min="1" value="${sort.order[v] || ''}" placeholder="-" data-v="${_esc(v)}"
+               onchange="_rep_setValueOrder(${idx}, this.dataset.v, this.value)"
                style="width:50px;padding:3px 5px;border:1px solid var(--border);border-radius:4px;text-align:center;">
         <span style="flex:1;">${_esc(v)}</span>
       </div>
@@ -13388,7 +13388,7 @@ function openMobileViews() {
     const canDelete = v.user_id === CURRENT_USER.id || isAdmin();
     return `
       <div style="display:flex; align-items:center; gap:6px; padding:10px 12px; background:#f0f9ff; border:1px solid #e0f2fe; border-radius:8px; margin-bottom:6px;">
-        <span style="flex:1; font-weight:600; cursor:pointer;" onclick="loadView(${v.id}); document.getElementById('mb_views_pop')?.remove(); document.getElementById('mb_views_scrim')?.remove();">${v.name}</span>
+        <span style="flex:1; font-weight:600; cursor:pointer;" onclick="loadView(${v.id}); document.getElementById('mb_views_pop')?.remove(); document.getElementById('mb_views_scrim')?.remove();">${_esc(v.name)}</span>
         ${v.is_shared ? '<span style="font-size:10px; color:#0c4a6e; background:#bae6fd; padding:2px 6px; border-radius:3px;">משותפת</span>' : ''}
         ${canDelete ? `<button class="mini-btn danger" onclick="deleteView(${v.id})">×</button>` : ''}
       </div>
