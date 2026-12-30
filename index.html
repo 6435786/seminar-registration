@@ -2782,7 +2782,8 @@ function applyFilters() {
     }
 
     if (q) {
-      const blob = `${r.family_name} ${r.first_name} ${r.national_id} ${r.mother_name||''} ${r.father_name||''} ${r.mother_phone||''} ${r.father_phone||''} ${r.community||''}`.toLowerCase();
+      // שם בשני הסדרים: "משפחה פרטי" וגם "פרטי משפחה"
+      const blob = `${r.family_name} ${r.first_name} | ${r.first_name} ${r.family_name} | ${r.national_id} ${r.mother_name||''} ${r.father_name||''} ${r.mother_phone||''} ${r.father_phone||''} ${r.community||''}`.toLowerCase();
       // טלפון: מתעלמים ממקפים/רווחים ומה-0 בהתחלה (054-840-4306 = 0548404306 = 548404306)
       const qPhone = /^[\d\s\-]{6,}$/.test(q) ? q.replace(/[\s\-]/g, '').replace(/^0+/, '') : '';
       if (!blob.includes(q) && !(qPhone && blob.includes(qPhone))) return false;
