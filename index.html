@@ -1973,7 +1973,7 @@ let COLS = loadColPrefs();
 
 // מצב עריכה — תמיד כבוי בטעינה (לא זוכר ברענון)
 let EDIT_MODE = false;
-const BULK_SELECTED = new Set();  // ת.ז של בנות שנבחרו לפעולה מרובה
+const BULK_SELECTED = new Set();  // מזהה פנימי (girls.id) של בנות שנבחרו לפעולה מרובה — לא ת.ז (עלולה להיות ריקה/כפולה)
 
 function setEditMode(on) {
   on = !!on;
@@ -2337,11 +2337,11 @@ function renderHeader() {
   // master checkbox handler
   const masterCb = document.getElementById('bulk_master_cb');
   if (masterCb) {
-    masterCb.checked = VIEW.length > 0 && VIEW.every(r => BULK_SELECTED.has(r.national_id));
+    masterCb.checked = VIEW.length > 0 && VIEW.every(r => BULK_SELECTED.has(r.id));
     masterCb.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (masterCb.checked) VIEW.forEach(r => BULK_SELECTED.add(r.national_id));
-      else VIEW.forEach(r => BULK_SELECTED.delete(r.national_id));
+      if (masterCb.checked) VIEW.forEach(r => BULK_SELECTED.add(r.id));
+      else VIEW.forEach(r => BULK_SELECTED.delete(r.id));
       render();  // יציג מחדש עם הסימון
       updateBulkBar();
     });
@@ -2523,7 +2523,7 @@ function render() {
   const canDel = canDeleteGirls();
   tbody.innerHTML = VIEW.map(r => `
     <tr data-nid="${r.national_id}">
-      ${EDIT_MODE ? `<td class="row-check"><input type="checkbox" class="bulk-cb" data-nid="${r.national_id}" ${BULK_SELECTED.has(r.national_id) ? 'checked' : ''}></td>` : ''}
+      ${EDIT_MODE ? `<td class="row-check"><input type="checkbox" class="bulk-cb" data-gid="${r.id}" ${BULK_SELECTED.has(r.id) ? 'checked' : ''}></td>` : ''}
       ${visible.map(c => `<td class="${cellClass(c)}" data-key="${c.key}">${renderCell(c, r)}</td>`).join('')}
       ${EDIT_MODE && canDel ? `<td class="row-del" title="מחק תלמידה" data-del="${r.national_id}">×</td>` : ''}
     </tr>
@@ -2535,9 +2535,9 @@ function render() {
   tbody.querySelectorAll('.bulk-cb').forEach(cb => {
     cb.addEventListener('click', (e) => {
       e.stopPropagation();
-      const nid = cb.dataset.nid;
-      if (cb.checked) BULK_SELECTED.add(nid);
-      else BULK_SELECTED.delete(nid);
+      const gid = Number(cb.dataset.gid);
+      if (cb.checked) BULK_SELECTED.add(gid);
+      else BULK_SELECTED.delete(gid);
       updateBulkBar();
     });
   });
@@ -4107,7 +4107,7 @@ function clearBulkSelection() {
 }
 
 function _bulkSelectedGirls() {
-  return ROWS.filter(r => BULK_SELECTED.has(r.national_id));
+  return ROWS.filter(r => BULK_SELECTED.has(r.id));
 }
 
 async function openBulkPlacement() {
