@@ -3248,6 +3248,7 @@ async function saveEdit(row, col, newValue) {
   }
   if (e.table === 'girls') {
     if (/_phone$/.test(e.dbField)) newValue = _normPhone(newValue);
+    else if (typeof newValue === 'string' && e.dbField !== 'notes') newValue = _cleanText(newValue) || null;
     const { data, error } = await sb.from('girls').update({ [e.dbField]: newValue }).eq('id', row.id).select();
     if (error) throw error;
     if (!data || data.length === 0) throw new Error('הפעולה נכשלה — ייתכן שאין הרשאה');
@@ -3811,6 +3812,13 @@ async function saveModal() {
   }
 }
 
+// ניקוי שדה של בת לפני שמירה: טלפון → _normPhone; טקסט (חוץ מהערה) → _cleanText
+function _cleanGirlField(k, v) {
+  if (/_phone$/.test(k)) return _normPhone(v);
+  if (typeof v === 'string' && k !== 'notes') return _cleanText(v) || null;
+  return v;
+}
+
 async function _createNewGirl(pending) {
   if (!pending.national_id || !pending.first_name || !pending.family_name) {
     throw new Error('חובה למלא: ת.ז, שם, משפחה');
@@ -3819,7 +3827,7 @@ async function _createNewGirl(pending) {
   const girlFields = ['national_id','first_name','family_name','source_school_id','sector','community','address_street','address_number','city','mother_name','mother_national_id','mother_phone','father_name','father_national_id','father_phone','email','notes','inquiry_made'];
   const girlRow = {};
   girlFields.forEach(k => {
-    if (pending[k] !== undefined) girlRow[k] = /_phone$/.test(k) ? _normPhone(pending[k]) : pending[k];
+    if (pending[k] !== undefined) girlRow[k] = _cleanGirlField(k, pending[k]);
   });
   girlRow.season_id = CURRENT_SEASON_ID;
   const { data: newGirl, error } = await sb.from('girls').insert(girlRow).select().single();
@@ -3833,7 +3841,7 @@ async function _applyModalChanges(row, pending) {
   // עדכוני girls
   const girlUpdate = {};
   ['national_id','first_name','family_name','source_school_id','sector','community','address_street','address_number','city','mother_name','mother_national_id','mother_phone','father_name','father_national_id','father_phone','email','notes','inquiry_made'].forEach(k => {
-    if (pending[k] !== undefined) girlUpdate[k] = /_phone$/.test(k) ? _normPhone(pending[k]) : pending[k];
+    if (pending[k] !== undefined) girlUpdate[k] = _cleanGirlField(k, pending[k]);
   });
   const oldValues = {};
   Object.keys(girlUpdate).forEach(k => { oldValues[k] = row[k]; });
@@ -5466,7 +5474,7 @@ function openImportDialog(table, rows, filename) {
           // בוליאני: ריק = false; אחרת לפי טבלת ערכי-אמת
           rec[field] = _TRUE_VALS.has(String(v == null ? '' : v).trim().toLowerCase());
         } else {
-          rec[field] = (v == null || v === '') ? null : String(v).trim();
+          rec[field] = (v == null || v === '') ? null : (_cleanText(v) || null);
         }
       });
       return rec;
@@ -5788,7 +5796,7 @@ async function _processImportFile(rawRows, filename) {
   }
 
   // התאמת עמודות לפי כותרות (case+space tolerant)
-  const norm = (s) => String(s || '').trim();
+  const norm = (s) => _cleanText(String(s || ''));
   const fileHeaders = (rawRows[0] || []).map(norm);
   const headerToColIdx = {};
   fileHeaders.forEach((h, i) => { if (h) headerToColIdx[h] = i; });
@@ -6406,7 +6414,7 @@ async function saveListField(table, id, field, newValue, oldValue) {
     return;
   }
 
-  newValue = (newValue == null) ? '' : String(newValue);
+  newValue = (newValue == null) ? '' : _cleanText(newValue);
   oldValue = (oldValue == null) ? '' : String(oldValue);
   if (newValue === oldValue) return;
 
@@ -13913,9 +13921,16 @@ function _normDigits(v) {
   return d || null;
 }
 
+// ניקוי טקסט: מסיר תווים נסתרים (כיווניות / רוחב-אפס — מגיעים בהעתק-הדבק מוורד/וואטסאפ),
+// רווח קשיח → רווח רגיל, ורווחים בקצוות. תווים כאלה שוברים מיילים והשוואות (סמל מוסד וכו').
+function _cleanText(v) {
+  if (v == null) return v;
+  return String(v).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\u00a0/g, ' ').trim();
+}
+
 function _normStr(v) {
   if (v == null) return null;
-  const s = String(v).trim();
+  const s = _cleanText(v);
   return s || null;
 }
 
