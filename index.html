@@ -2030,7 +2030,7 @@ function setEditMode(on) {
 }
 
 // השוואה עברית — Collator אחד במקום ליצור חדש בכל השוואה
-const HE_CMP = new Intl.Collator('he').compare;
+const HE_CMP = new Intl.Collator('he', { numeric: true }).compare;
 let _toastTimer = null;
 function toast(msg, kind = '') {
   const el = document.getElementById('toast');
@@ -2467,7 +2467,7 @@ function openColFilter(iconEl, colKey) {
     <input class="search" placeholder="חיפוש...">
     <div class="opts">
       ${allValues.map(v => `
-        <label><input type="checkbox" value="${String(v).replace(/"/g,'&quot;')}" ${selected.has(v) ? 'checked' : ''}>${v || '(ריק)'}</label>
+        <label><input type="checkbox" value="${_esc(String(v))}" ${selected.has(v) ? 'checked' : ''}>${v === EMPTY_MARKER ? '(ריק)' : _esc(String(v))}</label>
       `).join('')}
     </div>`;
 
@@ -2481,7 +2481,7 @@ function openColFilter(iconEl, colKey) {
   });
   pop.querySelector('[data-act="all"]').addEventListener('click', () => {
     selected.clear();
-    allValues.forEach(v => selected.add(v));
+    allValues.forEach(v => selected.add(String(v)));   // כמו value של תיבת הסימון — אחרת כן/לא לא נתפסים
     pop.querySelectorAll('input[type="checkbox"]').forEach(cb => {
       if (cb.value !== SIB_SEMINAR_FLAG) cb.checked = true;
     });
@@ -2746,6 +2746,7 @@ function applyFilters() {
   };
 
   VIEW = ROWS.filter(r => {
+    if (DASH_DRILL && !DASH_DRILL.pred(r)) return false;   // סינון מלחיצה על מספר בדשבורד
     if (fs.sector.size && !matchValue(fs.sector, r.sector_bucket)) return false;
     if (fs.placement_seminar.size && !matchValue(fs.placement_seminar, r.placement_seminar)) return false;
     if (fs.placement_status.size  && !matchValue(fs.placement_status, r.placement_status)) return false;
@@ -2829,6 +2830,12 @@ function applyFilters() {
     const bv = (b[sortKey]||'').toString();
     return HE_CMP(av, bv) * sortDir;
   });
+  // בחירה מרובה חיה רק על מה שמוצג: שינוי סינון מוריד בנות שיצאו מהתצוגה
+  if (BULK_SELECTED.size) {
+    const vis = new Set(VIEW.map(r => r.id));
+    [...BULK_SELECTED].forEach(id => { if (!vis.has(id)) BULK_SELECTED.delete(id); });
+    if (typeof updateBulkBar === 'function') updateBulkBar();
+  }
   render();
   updateStats(); // הסטטיסטיקה מתייחסת לעמודה הנבחרת
   if (typeof updateMobileStatsBar === 'function') updateMobileStatsBar();
@@ -3010,6 +3017,7 @@ function updateStats() {
 
   document.getElementById('stats').innerHTML = `
     <span class="stat clickable" onclick="resetAllFilters()" title="לחיצה לאיפוס סינון">${isFiltered ? 'מסונן' : 'סה"כ'}: <b>${total}</b>${isFiltered ? ` <span style="color:var(--muted);font-size:11px">מתוך ${ROWS.length}</span>` : ''}</span>
+    ${DASH_DRILL ? `<span class="stat clickable active" onclick="resetAllFilters()" title="לחיצה לביטול הסינון מהדשבורד">מהדשבורד: ${_esc(DASH_DRILL.label)} ✕</span>` : ''}
     <span class="stat clickable ${placedActive ? 'active' : ''}" onclick="filterPlaced()" title="לחיצה להצגת רק המשובצות">שובצו: <b>${placed}</b></span>
     <span class="stat clickable ${unplacedActive ? 'active' : ''}" onclick="filterUnplaced()" title="לחיצה להצגת רק הלא משובצות">לא שובצו: <b>${pending}</b></span>
   `;
@@ -3044,6 +3052,7 @@ function filterUnplaced() {
 }
 
 function resetAllFilters() {
+  DASH_DRILL = null;
   document.getElementById('q').value = '';
   Object.values(FILTER_STATE).forEach(s => s.clear());
   Object.keys(COL_FILTERS).forEach(k => COL_FILTERS[k].clear());
@@ -3131,13 +3140,13 @@ async function startEdit(td, gid) {
   if (col.edit.type === 'enum') {
     control = document.createElement('select');
     const opts = ['<option value=""></option>']
-      .concat(col.edit.values.map(v => `<option value="${v}" ${v===originalValue?'selected':''}>${v}</option>`));
+      .concat(col.edit.values.map(v => `<option value="${_esc(v)}" ${v===originalValue?'selected':''}>${_esc(v)}</option>`));
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'seminar') {
     control = document.createElement('select');
     const names = DATA.seminars.map(s => s.name).sort((a,b)=>HE_CMP(a, b));
     const opts = ['<option value=""></option>']
-      .concat(names.map(n => `<option value="${n}" ${n===originalValue?'selected':''}>${n}</option>`));
+      .concat(names.map(n => `<option value="${_esc(n)}" ${n===originalValue?'selected':''}>${_esc(n)}</option>`));
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'source_school') {
     control = document.createElement('select');
@@ -4120,7 +4129,7 @@ function _rtGirlSnapshot(gid) {
 function _rtAfterPartialRefresh() {
   updateStats();
   applyFilters();
-  if (document.body.classList.contains('view-dashboard')) { DASH.data = VIEW.slice(); renderDashboard(); }
+  if (document.body.classList.contains('view-dashboard')) { DASH.data = DASH.showAll ? ROWS.slice() : VIEW.slice(); renderDashboard(); }
   if (document.body.classList.contains('view-kanban')) renderKanban();
 }
 const RT_STATS = { events: 0, partial: 0, full: 0, rendered: 0, skippedSame: 0 };  // לבדיקה מהקונסול
@@ -4308,6 +4317,7 @@ function switchView(view) {
   document.getElementById('btn_view_dashboard').classList.toggle('active', view === 'dashboard');
   document.getElementById('btn_view_kanban').classList.toggle('active', view === 'kanban');
   if (view === 'dashboard') {
+    DASH.showAll = false;
     DASH.data = VIEW.slice();
     DASH.selectedSeminar = null;
     renderDashboard();
@@ -4585,6 +4595,7 @@ function renderDashboard() {
 }
 
 function dashShowAll() {
+  DASH.showAll = true;
   DASH.data = ROWS.slice();
   DASH.selectedSeminar = null;
   renderDashboard();
@@ -4817,57 +4828,21 @@ function renderPlacementChart() {
 }
 
 // קליק על שורה בפאנל הדשבורד → חוזר לטבלה עם פילטר חדש (מחליף את כל הקיימים)
+// סינון שנפתח מלחיצה על מספר בדשבורד — בדיוק אותה הגדרה שספרה את המספר
+let DASH_DRILL = null;   // { label, pred }
+const DASH_DRILL_LABELS = { registered: 'נרשמות', pref1: 'בחרו בהעדפה 1', positive: 'תשובה חיובי', placed: 'משובצות', muni: 'משיבוץ עיריה', sisters: 'אחיות באותו מוסד' };
 function dashDrillDown(metric) {
-  const allSemNames = (DATA.seminars || []).map(s => s.name).filter(Boolean);
-  const fs = FILTER_STATE;
+  const selectedSem = DASH.selectedSeminar;
+  const preds = _dashPreds(selectedSem);
+  if (!preds[metric]) return;
   // מנקה את כל הפילטרים הקיימים — הסינון החדש מחליף הכל
-  Object.values(fs).forEach(set => set.clear());
+  Object.values(FILTER_STATE).forEach(set => set.clear());
   Object.keys(COL_FILTERS).forEach(k => COL_FILTERS[k].clear());
   document.getElementById('q').value = '';
-  // אם בחרת בעוגה סמינר ספציפי — שומרים את ההקשר הזה
-  const selectedSem = DASH.selectedSeminar;
-
-  switch (metric) {
-    case 'registered':
-      // בנות שיש להן רישום בכלשהי מההעדפות → any_seminar = הכל (לא ריק)
-      if (selectedSem) {
-        fs.any_seminar.add(selectedSem);
-      } else {
-        allSemNames.forEach(n => fs.any_seminar.add(n));
-      }
-      break;
-    case 'pref1':
-      if (selectedSem) {
-        fs.any_seminar.add(selectedSem);
-      } else {
-        allSemNames.forEach(n => fs.any_seminar.add(n));
-      }
-      break;
-    case 'positive':
-      fs.any_response.add('חיובי');
-      if (selectedSem) fs.placement_seminar.add(selectedSem);
-      break;
-    case 'placed':
-      if (selectedSem) {
-        fs.placement_seminar.add(selectedSem);
-      } else {
-        allSemNames.forEach(n => fs.placement_seminar.add(n));
-      }
-      break;
-    case 'muni':
-      ENUM_STATUS.filter(s => s !== 'חיובי' && s !== 'תושב חוץ')
-        .forEach(s => fs.placement_status.add(s));
-      if (selectedSem) fs.placement_seminar.add(selectedSem);
-      break;
-    case 'sisters':
-      fs.sibling_categories.add('__אחיות_בסמינר__');
-      if (selectedSem) fs.placement_seminar.add(selectedSem);
-      break;
-  }
-  // עדכון תגיות הפילטרים החזותיות
+  DASH_DRILL = { label: DASH_DRILL_LABELS[metric] + (selectedSem ? ` · ${selectedSem}` : ''), pred: preds[metric] };
   document.querySelectorAll('.ms-wrap').forEach(w => w._updateBtn && w._updateBtn());
-  // מעבר לטבלה
   switchView('table');
+  renderHeader();
   applyFilters();
   toast('פילטר הוחל ✓');
 }
@@ -4897,7 +4872,7 @@ function renderDetailsPanel() {
     return entries.map(([s, c]) => {
       const pct = total ? Math.round(100 * c / total) : 0;
       return `<div class="bar-row">
-        <span class="b-label" style="color:${sectorColor(s)};" title="${s}">${displayName(s)}</span>
+        <span class="b-label" style="color:${sectorColor(s)};" title="${_esc(s)}">${_esc(displayName(s))}</span>
         <span class="b-track"><span class="b-fill" style="width:${pct}%; background:${sectorColor(s)};"></span></span>
         <span class="b-val">${c} · ${pct}%</span>
       </div>`;
@@ -4968,66 +4943,64 @@ function _hasSiblingInGirlSeminar(r) {
 }
 
 // סיכום כללי: כל הסמינרים
-function computeAggregateMetrics(data) {
-  const registered = data.filter(r => (r._regs || []).length > 0).length;
-  const pref1 = data.filter(r => r.pref_1).length;
-  // חיובי — תלמידות שיש להן לפחות תשובה חיובית
-  const positive = data.filter(r => (r._regs || []).some(x => x.response === 'חיובי')).length;
-  const placed = data.filter(r => r.placement_seminar && !['עדיין לא שובץ','מקדמת',''].includes(r.placement_seminar)).length;
-  // "משיבוץ עיריה" = כל סטטוס שאינו ריק / חיובי / תושב חוץ
+// פרדיקטים משותפים: אותה הגדרה סופרת את המספר בדשבורד ומסננת את הטבלה כשלוחצים עליו
+function _dashPreds(seminarName) {
+  const semByName = {}, semNameById = {};
+  (DATA.seminars || []).forEach(s => { semByName[s.name] = s; semNameById[s.id] = s.name; });
   const MUNI_EXCLUDE = new Set(['חיובי', 'תושב חוץ']);
-  const muni = data.filter(r => r.placement_status && !MUNI_EXCLUDE.has(r.placement_status)).length;
-  // אחיות באותו מוסד — רק בנות שמשובצות לסמינר ויש להן אחות באותו סמינר
-  const semByName = {};
-  (DATA.seminars || []).forEach(s => { semByName[s.name] = s; });
-  const sisters = data.filter(r => {
-    if (!r.placement_seminar) return false;
-    const sem = semByName[r.placement_seminar];
-    if (!sem || !sem.institution_code) return false;
-    return (r.siblings || []).some(s => s.institution_code === sem.institution_code);
-  }).length;
-  // חלוקה לקבוצות של משובצות
-  const sectors = {};
-  const affiliations = {};
-  data.filter(r => r.placement_seminar && !['עדיין לא שובץ','מקדמת',''].includes(r.placement_seminar)).forEach(r => {
+  const isPlaced = r => !!r.placement_seminar && !['עדיין לא שובץ', 'מקדמת', ''].includes(r.placement_seminar);
+  if (!seminarName) {
+    return {
+      registered: r => (r._regs || []).length > 0,
+      pref1:      r => !!r.pref_1,
+      positive:   r => (r._regs || []).some(x => x.response === 'חיובי'),
+      placed:     isPlaced,
+      muni:       r => !!r.placement_status && !MUNI_EXCLUDE.has(r.placement_status),
+      sisters:    r => {
+        if (!r.placement_seminar) return false;
+        const sem = semByName[r.placement_seminar];
+        if (!sem || !sem.institution_code) return false;
+        return (r.siblings || []).some(x => x.institution_code === sem.institution_code);
+      },
+    };
+  }
+  const sem = semByName[seminarName];
+  const semCode = sem ? sem.institution_code : null;
+  const inSem = r => r.placement_seminar === seminarName;
+  return {
+    registered: r => (r._regs || []).some(x => semNameById[x.seminar_id] === seminarName),
+    pref1:      r => r.pref_1 === seminarName,
+    positive:   r => (r._regs || []).some(x => semNameById[x.seminar_id] === seminarName && x.response === 'חיובי'),
+    placed:     inSem,
+    muni:       r => inSem(r) && !!r.placement_status && !MUNI_EXCLUDE.has(r.placement_status),
+    sisters:    r => !!semCode && inSem(r) && (r.siblings || []).some(x => x.institution_code === semCode),
+  };
+}
+
+function _dashSplits(placedRows) {
+  const sectors = {}, affiliations = {};
+  placedRows.forEach(r => {
     const s = r.sector_bucket || 'לא הוגדר';
     sectors[s] = (sectors[s] || 0) + 1;
     const a = AFFIL_3.includes(r.sector) ? r.sector : 'אחר';
     affiliations[a] = (affiliations[a] || 0) + 1;
   });
-  return { registered, pref1, positive, placed, muni, sisters, sectors, affiliations };
+  return { sectors, affiliations };
+}
+
+function computeAggregateMetrics(data) {
+  const P = _dashPreds(null);
+  const m = {};
+  Object.keys(P).forEach(k => { m[k] = data.filter(P[k]).length; });
+  return { ...m, ..._dashSplits(data.filter(P.placed)) };
 }
 
 // סיכום לסמינר ספציפי
 function computeSeminarMetrics(data, seminarName) {
-  const sem = DATA.seminars.find(s => s.name === seminarName);
-  const semCode = sem ? sem.institution_code : null;
-  const registered = data.filter(r => (r._regs || []).some(x => {
-    const name = (DATA.seminars.find(ss => ss.id === x.seminar_id) || {}).name;
-    return name === seminarName;
-  })).length;
-  const pref1 = data.filter(r => r.pref_1 === seminarName).length;
-  const positive = data.filter(r => (r._regs || []).some(x => {
-    const name = (DATA.seminars.find(ss => ss.id === x.seminar_id) || {}).name;
-    return name === seminarName && x.response === 'חיובי';
-  })).length;
-  const placedList = data.filter(r => r.placement_seminar === seminarName);
-  const placed = placedList.length;
-  const MUNI_EXCLUDE = new Set(['חיובי', 'תושב חוץ']);
-  const muni = placedList.filter(r => r.placement_status && !MUNI_EXCLUDE.has(r.placement_status)).length;
-  // אחיות באותו מוסד — רק בנות שמשובצות לסמינר הזה ויש להן אחות בו
-  const sisters = semCode
-    ? placedList.filter(r => (r.siblings || []).some(s => s.institution_code === semCode)).length
-    : 0;
-  const sectors = {};
-  const affiliations = {};
-  placedList.forEach(r => {
-    const s = r.sector_bucket || 'לא הוגדר';
-    sectors[s] = (sectors[s] || 0) + 1;
-    const a = AFFIL_3.includes(r.sector) ? r.sector : 'אחר';
-    affiliations[a] = (affiliations[a] || 0) + 1;
-  });
-  return { registered, pref1, positive, placed, muni, sisters, sectors, affiliations };
+  const P = _dashPreds(seminarName);
+  const m = {};
+  Object.keys(P).forEach(k => { m[k] = data.filter(P[k]).length; });
+  return { ...m, ..._dashSplits(data.filter(P.placed)) };
 }
 
 // ============================================================
@@ -5466,7 +5439,10 @@ function openImportDialog(table, rows, filename) {
 
   let mappingRow = '';
   for (let i = 0; i < colCount; i++) {
-    const defaultField = tab.fields[i] ? tab.fields[i].key : '';
+    // כשיש שורת כותרות — ממפים לפי שם העמודה בקובץ; אחרת לפי מיקום
+    const hdrCell = String(headerGuessRow[i] == null ? '' : headerGuessRow[i]).trim();
+    const byLabel = looksLikeHeader ? tab.fields.find(f => String(f.label).trim() === hdrCell) : null;
+    const defaultField = looksLikeHeader ? (byLabel ? byLabel.key : '') : (tab.fields[i] ? tab.fields[i].key : '');
     const skipSel = `<option value="">— דלג —</option>`;
     mappingRow += `<td>
       <select class="imp-map" data-col="${i}">
@@ -5579,7 +5555,8 @@ async function executeImport(table, records, mode) {
       // מחק את הקיים — בטבלאות עונתיות (סמינרים/מוסדות) רק של העונה הנוכחית!
       let exQ = sb.from(table).select('id');
       if (SEASONED_TABLES.has(table)) exQ = exQ.eq('season_id', CURRENT_SEASON_ID);
-      const { data: existing } = await exQ;
+      const { data: existing, error: exErr } = await exQ;
+      if (exErr) throw exErr;
       if (existing) {
         const ids = existing.map(x => x.id);
         if (ids.length) {
@@ -5593,7 +5570,8 @@ async function executeImport(table, records, mode) {
     // שלוף את מה שקיים עכשיו (לבדיקת כפילויות) — בטבלאות עונתיות רק מהעונה הנוכחית
     let curQ = sb.from(table).select('*');
     if (SEASONED_TABLES.has(table)) curQ = curQ.eq('season_id', CURRENT_SEASON_ID);
-    const { data: currentItems } = await curQ;
+    const { data: currentItems, error: curErr } = await curQ;
+    if (curErr) throw curErr;
     // התאמת כפילויות: מוסדות → לפי סמל מוסד בלבד (מזהה קנוני; מאפשר גם תיקון שמות בלי ליצור כפילויות).
     // שאר הישויות → שם+סמל כמקודם. רשומה ללא סמל → נפילה לשם.
     const CODE_KEYED_TABLES = new Set(['source_schools']);
@@ -5996,7 +5974,7 @@ function _renderImportValidation() {
     <div style="background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; padding:10px 14px; margin-top:10px;">
       <div style="font-weight:700; color:#b91c1c; margin-bottom:6px;">🛑 שגיאות (${s.errors.length}) — חייבות תיקון לפני המשך:</div>
       <div style="max-height:220px; overflow-y:auto; font-size:13px; line-height:1.7;">
-        ${s.errors.map(e => `<div><b>שורה ${e.row}:</b> ${e.msg}</div>`).join('')}
+        ${s.errors.map(e => `<div><b>שורה ${e.row}:</b> ${_esc(e.msg)}</div>`).join('')}
       </div>
     </div>` : '';
 
@@ -6004,7 +5982,7 @@ function _renderImportValidation() {
     <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 14px; margin-top:10px;">
       <div style="font-weight:700; color:#92400e; margin-bottom:6px;">⚠ אזהרות (${s.warnings.length}) — תוכל להמשיך, אך מומלץ לבדוק:</div>
       <div style="max-height:180px; overflow-y:auto; font-size:13px; line-height:1.7;">
-        ${s.warnings.map(w => `<div><b>שורה ${w.row}:</b> ${w.msg}</div>`).join('')}
+        ${s.warnings.map(w => `<div><b>שורה ${w.row}:</b> ${_esc(w.msg)}</div>`).join('')}
       </div>
     </div>` : '';
 
@@ -6025,7 +6003,7 @@ function _renderImportValidation() {
     <div style="border-top:2px solid #e2e8f0; padding-top:16px;">
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
         <h4 style="margin:0; color:var(--deep);">📋 תוצאות ולידציה</h4>
-        <span style="color:var(--muted); font-size:13px;">קובץ: ${s.filename}</span>
+        <span style="color:var(--muted); font-size:13px;">קובץ: ${_esc(s.filename)}</span>
         <span style="background:#e0f2fe; color:#075985; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">${s.parsedRows.length} שורות נקראו</span>
         ${s.errors.length ? `<span style="background:#fee2e2; color:#b91c1c; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">${s.errors.length} שגיאות</span>` : ''}
         ${s.warnings.length ? `<span style="background:#fef3c7; color:#92400e; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">${s.warnings.length} אזהרות</span>` : ''}
@@ -6073,10 +6051,11 @@ async function _proceedToDiff() {
   if (!s || s.errors.length) { toast('יש שגיאות לתיקון לפני המשך', 'warn'); return; }
 
   toast('טוען נתוני DB להשוואה...');
-  let dbGirls, schoolsRes;
+  let dbGirls, archivedGirls, schoolsRes;
   try {
-    [dbGirls, schoolsRes] = await Promise.all([
+    [dbGirls, archivedGirls, schoolsRes] = await Promise.all([
       _fetchAllPaged(() => sb.from('girls').select('*').eq('is_archived', false).eq('season_id', CURRENT_SEASON_ID).order('id')),
+      _fetchAllPaged(() => sb.from('girls').select('*').eq('is_archived', true).eq('season_id', CURRENT_SEASON_ID).order('id')),
       sb.from('source_schools').select('id, name').eq('season_id', CURRENT_SEASON_ID)
     ]);
   } catch (err) {
@@ -6084,6 +6063,8 @@ async function _proceedToDiff() {
     return;
   }
   const dbByNid = Object.fromEntries(dbGirls.map(g => [g.national_id, g]));
+  const archivedByNid = Object.fromEntries((archivedGirls || []).map(g => [g.national_id, g]));
+  const restoreRows = [];   // בארכיון עם אותה ת.ז. — חוזרות מהארכיון (ת.ז. ייחודית לעונה, אי אפשר "חדשה")
   const schoolNameById = Object.fromEntries((schoolsRes.data || []).map(s => [s.id, s.name]));
 
   // 1. חדשות: בקובץ ולא ב־DB
@@ -6098,7 +6079,9 @@ async function _proceedToDiff() {
     xlsxNids.add(fileRow.national_id);
     const dbRow = dbByNid[fileRow.national_id];
     if (!dbRow) {
-      newRows.push({ fileRow, _selected: true });
+      const arch = archivedByNid[fileRow.national_id];
+      if (arch) restoreRows.push({ dbRow: arch, fileRow, _selected: true });
+      else newRows.push({ fileRow, _selected: true });
       continue;
     }
     // השוואה
@@ -6141,7 +6124,7 @@ async function _proceedToDiff() {
     .filter(g => !xlsxNids.has(g.national_id))
     .map(g => ({ dbRow: g, _selected: true }));
 
-  s.diff = { newRows, changedRows, conflictRows, archiveRows, dbTotal: dbGirls.length };
+  s.diff = { newRows, changedRows, conflictRows, archiveRows, restoreRows, dbTotal: dbGirls.length };
   _renderImportDiff();
 }
 
@@ -6170,6 +6153,7 @@ function _renderImportDiff() {
   const newHtml = _sectionHtml('new', '➕ בנות חדשות', d.newRows, _renderNewRow);
   const changedHtml = _sectionHtml('changed', '✎ עודכנו', d.changedRows, _renderChangedRow);
   const archiveHtml = _sectionHtml('archive', '📦 לארכיון', d.archiveRows, _renderArchiveRow);
+  const restoreHtml = (d.restoreRows && d.restoreRows.length) ? _sectionHtml('restore', '♻ חזרה מהארכיון (ת.ז. שכבר קיימת בארכיון העונה)', d.restoreRows, _renderArchiveRow) : '';
 
   box.innerHTML = `
     <div style="border-top:2px solid #e2e8f0; padding-top:16px;">
@@ -6179,6 +6163,7 @@ function _renderImportDiff() {
         <span style="background:#dcfce7; color:#166534; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">➕ ${d.newRows.length} חדשות</span>
         <span style="background:#fef3c7; color:#92400e; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">✎ ${d.changedRows.length} עודכנו</span>
         <span style="background:#fee2e2; color:#b91c1c; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">📦 ${d.archiveRows.length} לארכיון</span>
+        ${(d.restoreRows && d.restoreRows.length) ? `<span style="background:#e0f2fe; color:#0c4a6e; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">♻ ${d.restoreRows.length} מהארכיון</span>` : ''}
         ${(d.conflictRows || []).length ? `<span style="background:#fef08a; color:#713f12; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700;">⚠️ ${d.conflictRows.length} לבירור</span>` : ''}
       </div>
       ${thresholdHtml}
@@ -6301,14 +6286,14 @@ function _renderArchiveRow(r, i, key) {
 
 function _toggleImportRow(key, idx, checked) {
   const d = GIRLS_IMPORT_STATE.diff;
-  const list = key === 'new' ? d.newRows : key === 'changed' ? d.changedRows : d.archiveRows;
+  const list = key === 'new' ? d.newRows : key === 'changed' ? d.changedRows : key === 'restore' ? (d.restoreRows || []) : d.archiveRows;
   if (list[idx]) list[idx]._selected = checked;
   _updateDiffSummary();
 }
 
 function _toggleAllImport(key, checked) {
   const d = GIRLS_IMPORT_STATE.diff;
-  const list = key === 'new' ? d.newRows : key === 'changed' ? d.changedRows : d.archiveRows;
+  const list = key === 'new' ? d.newRows : key === 'changed' ? d.changedRows : key === 'restore' ? (d.restoreRows || []) : d.archiveRows;
   list.forEach(r => r._selected = checked);
   _renderImportDiff();
 }
@@ -6336,6 +6321,7 @@ async function _executeImport() {
   const selNew     = d.newRows.filter(r => r._selected);
   const selChanged = d.changedRows.filter(r => r._selected);
   const selArchive = d.archiveRows.filter(r => r._selected);
+  const selRestore = (d.restoreRows || []).filter(r => r._selected);
   const conflicts = d.conflictRows || [];
   const undecided = conflicts.filter(r => !r.decision).length;
   if (undecided) {
@@ -6353,7 +6339,7 @@ async function _executeImport() {
   });
   const conflictSkipped = conflicts.filter(r => r.decision === 'skip').length;
 
-  if (!selNew.length && !selChanged.length && !selArchive.length && !conflictUpdates.length) {
+  if (!selNew.length && !selChanged.length && !selArchive.length && !conflictUpdates.length && !selRestore.length) {
     toast('לא נבחר כלום לביצוע', 'warn');
     return;
   }
@@ -6363,8 +6349,9 @@ async function _executeImport() {
     `➕ ${selNew.length} בנות חדשות\n` +
     `✎ ${selChanged.length + conflictUpdates.length} עדכונים${conflictUpdates.length ? ` (מתוכם ${conflictUpdates.length} מהשורות לבירור)` : ''}\n` +
     (conflictSkipped ? `⏭ ${conflictSkipped} שורות לבירור — דולגו (לא אותה בת)\n` : '') +
-    `📦 ${selArchive.length} העברות לארכיון\n\n` +
-    `הפעולה מתבצעת כיחידה אחת — אם משהו נכשל, שום דבר לא ישתנה.\nלהמשיך?`;
+    `📦 ${selArchive.length} העברות לארכיון\n` +
+    (selRestore.length ? `♻ ${selRestore.length} חזרות מהארכיון (יוחזרו לפעילות ויעודכנו מהקובץ)\n` : '') +
+    `\nהפעולה מתבצעת כיחידה אחת — אם משהו נכשל, שום דבר לא ישתנה.\nלהמשיך?`;
   if (!confirm(confirmMsg)) return;
 
   // בניית payload
@@ -6386,6 +6373,16 @@ async function _executeImport() {
     return { national_id: r.dbRow.national_id, fields };
   });
   const archivePayload = selArchive.map(r => r.dbRow.national_id);
+  // חזרה מהארכיון: כל השדות מהקובץ, כעדכון (אחרי שהבת תוחזר לפעילות)
+  selRestore.forEach(r => {
+    const fields = {};
+    for (const col of GIRLS_IMPORT_COLS) {
+      if (col.dbField === 'national_id') continue;
+      const v = r.fileRow[col.dbField];
+      fields[col.dbField] = (v == null ? '' : v);
+    }
+    updatePayload.push({ national_id: r.dbRow.national_id, fields });
+  });
 
   const payload = { source, new: newPayload, update: updatePayload, archive: archivePayload };
 
@@ -6393,6 +6390,19 @@ async function _executeImport() {
   const execBtn = document.querySelector('#girls_import_results button[onclick="_executeImport()"]');
   if (execBtn) { execBtn.disabled = true; execBtn.style.opacity = '0.5'; execBtn.textContent = 'מבצע...'; }
   toast('מבצע ייבוא — אנא המתן...');
+
+  // שלב מקדים: החזרה מהארכיון (הייבוא עצמו מעדכן רק בנות פעילות)
+  if (selRestore.length) {
+    const ids = selRestore.map(r => r.dbRow.id);
+    const { data: restored, error: rErr } = await sb.from('girls')
+      .update({ is_archived: false, archived_at: null, archived_reason: null }).in('id', ids).select('id');
+    if (rErr || !restored || restored.length !== ids.length) {
+      if (execBtn) { execBtn.disabled = false; execBtn.style.opacity = '1'; execBtn.textContent = '✓ אשר וביצע'; }
+      toast('החזרה מהארכיון נכשלה: ' + (rErr ? rErr.message : 'לא כל הבנות הוחזרו') + ' — הייבוא בוטל', 'warn');
+      return;
+    }
+    for (const r of selRestore) await auditLog('girls', r.dbRow.id, 'import_restore', { is_archived: true }, { is_archived: false });
+  }
 
   const { data, error } = await sb.rpc('import_girls_bulk', { p_changes: payload });
 
@@ -6779,7 +6789,7 @@ async function deleteListItemWithMove(table, id, usedIn, value) {
 
   // יש שימוש — מציג מודל בחירה
   const { data: others } = await sb.from(table).select('id, value').neq('id', id).eq('is_active', true);
-  const otherOptions = (others || []).map(o => `<option value="${o.value}">${o.value}</option>`).join('');
+  const otherOptions = (others || []).map(o => `<option value="${_esc(o.value)}">${_esc(o.value)}</option>`).join('');
   const choice = prompt(
     `"${value}" בשימוש ב־${count} רשומות.\n\n` +
     `אפשרויות:\n` +
@@ -12138,16 +12148,22 @@ function getCurrentFilterState() {
 }
 
 function applyFilterState(state) {
+  DASH_DRILL = null;
   Object.values(FILTER_STATE).forEach(s => s.clear());
   Object.keys(COL_FILTERS).forEach(k => COL_FILTERS[k].clear());
   document.getElementById('q').value = state.q || '';
+  const dropped = [];   // סינונים על שדות/עמודות שכבר לא קיימים — מדלגים ומודיעים, במקום טבלה ריקה בשקט
   Object.entries(state.filters || {}).forEach(([k, arr]) => {
     if (FILTER_STATE[k]) arr.forEach(v => FILTER_STATE[k].add(v));
+    else if (arr && arr.length) dropped.push(k);
   });
   Object.entries(state.colFilters || {}).forEach(([k, arr]) => {
+    if (!arr || !arr.length) return;
+    if (!ALL_COLS.some(c => c.key === k)) { dropped.push(k); return; }
     if (!COL_FILTERS[k]) COL_FILTERS[k] = new Set();
     arr.forEach(v => COL_FILTERS[k].add(v));
   });
+  if (dropped.length) toast(`בתצוגה יש סינון על עמודה שכבר לא קיימת (${dropped.join(', ')}) — דולג`, 'warn');
   if (state.sortKey) sortKey = state.sortKey;
   if (state.sortDir) sortDir = state.sortDir;
   // החזרת מצב עמודות (תאימות לאחור: תצוגות ישנות בלי שדה columns — לא משנות עמודות)
@@ -12969,6 +12985,13 @@ async function _rep_deleteSelectedPreference() {
 async function _rep_generate(action /* 'download' | 'print' */) {
   // מחוץ ל-try: כדי שה-finally יחזיר את הטבלה למצבה גם אם הפקת הדוח נכשלה
   let savedState = null;
+  // חלון ההדפסה נפתח מיד בלחיצה (אחרת הדפדפן חוסם חלון שנפתח אחרי עבודה ארוכה). אם נחסם — יורד כקובץ.
+  let printWin = null;
+  if (action === 'print') {
+    printWin = window.open('', '_blank');
+    if (printWin) { try { printWin.document.write('<title>דוח לוועדה</title><p style="font-family:sans-serif;direction:rtl;padding:20px">מכין את הדוח…</p>'); } catch (e) {} }
+    else action = 'download';
+  }
   try {
     const closeBtn = document.querySelector('#rep_scrim .apply-big');
     if (closeBtn) { closeBtn.disabled = true; closeBtn.textContent = 'מייצר...'; }
@@ -12983,6 +13006,7 @@ async function _rep_generate(action /* 'download' | 'print' */) {
     // בנה את הדאטה — VIEW הוא כבר אחרי פילטרים, נמיין מחדש לפי REPORT_STATE.sorts
     const rows = _rep_sortRows([...(VIEW || [])]);
     if (!rows.length) {
+      if (printWin) printWin.close();
       alert('אין בנות בתצוגה שנבחרה — אין מה להכניס לדוח.\nבחר תצוגה אחרת או שנה את הסינון.');
       if (closeBtn) { closeBtn.disabled = false; closeBtn.textContent = '📄 הורד PDF'; }
       return;  // ה-finally יחזיר את הטבלה
@@ -13001,12 +13025,13 @@ async function _rep_generate(action /* 'download' | 'print' */) {
       const ts = new Date().toISOString().slice(0, 10);
       pdf.save(`דוח-ועדה-${ts}.pdf`);
     } else {
-      // הצג בכרטיסיית דפדפן חדשה — המשתמש לוחץ הדפס
-      window.open(pdf.output('bloburl'), '_blank');
+      // הצג בכרטיסייה שנפתחה מראש — המשתמש לוחץ הדפס
+      printWin.location.href = pdf.output('bloburl');
     }
 
     if (closeBtn) { closeBtn.disabled = false; closeBtn.textContent = '📄 הורד PDF'; }
   } catch (e) {
+    if (printWin) { try { printWin.close(); } catch (_) {} }
     console.error('report generate failed:', e);
     alert('שגיאה ביצירת הדוח: ' + (e.message || e));
     const closeBtn = document.querySelector('#rep_scrim .apply-big');
@@ -13295,6 +13320,16 @@ async function _rep_buildPDF(sections) {
     return yTop + HEAD_H;
   }
 
+  // תא ארוך במיוחד (הערה של עמוד שלם) — נחתך עם "…" כדי שבלוק של בת לא יחרוג מעמוד
+  const MAX_CELL_LINES = 24;
+  function wrapCell(text, width) {
+    const lines = wrapWordSafe(text, width);
+    if (lines.length <= MAX_CELL_LINES) return lines;
+    const cut = lines.slice(0, MAX_CELL_LINES);
+    cut[MAX_CELL_LINES - 1] = cut[MAX_CELL_LINES - 1] + ' …';
+    return cut;
+  }
+
   // חישוב גובה שורה לפי wrap (עברית) — word-safe
   function rowHeight(r) {
     let maxLines = 1;
@@ -13302,7 +13337,7 @@ async function _rep_buildPDF(sections) {
     pdf.setFontSize(9);
     for (let i = 0; i < cols.length; i++) {
       const text = getCellText(r, cols[i]);
-      const wrapped = wrapWordSafe(text, colW[i] - PADDING_X * 2);
+      const wrapped = wrapCell(text, colW[i] - PADDING_X * 2);
       if (wrapped.length > maxLines) maxLines = wrapped.length;
     }
     return Math.max(6, 2.5 + maxLines * 4);   // 4mm per line + 2.5 padding
@@ -13364,7 +13399,7 @@ async function _rep_buildPDF(sections) {
         pdf.line(x + w, yTop, x + w, lineEndY);
       }
       const text = getCellText(r, cols[i]);
-      const lines = wrapWordSafe(text, w - PADDING_X * 2);
+      const lines = wrapCell(text, w - PADDING_X * 2);
       // מרכוז אנכי: עמודת השם (i==0) משתמשת בגובה הכולל כי היא ממוזגת
       // עם שורת ההערה. שאר העמודות — רק בגובה שורת הנתונים.
       const effectiveH = (i === 0 && wantNote) ? totalH : dataH;
@@ -14196,9 +14231,8 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
 
   toast('טוען... המתן');
 
-  // במצב "החלפה" — הישנות נמחקות רק אחרי שהחדשות נכנסו בהצלחה (אחרת כשל באמצע = עונה ריקה).
-  // המחיקה לפי מזהי הבנות שהיו קיימות לפני הטעינה; רישומים/שיבוצים/אחים נמחקים איתן (FK cascade).
-  const oldGirlIds = mode === 'replace' ? (existingGirls || []).map(g => g.id) : [];
+  // במצב "החלפה" — המחיקה וההכנסה נעשות בפונקציית מסד אחת (replace_season_girls) בטרנזקציה:
+  // כל כשל מבטל הכל והעונה נשארת כפי שהייתה. (הכנסה-לפני-מחיקה אי אפשר: ת.ז. ייחודית לעונה.)
   if (mode === 'replace') Object.keys(girlMap).forEach(k => delete girlMap[k]);  // הכל נכנס כחדש
 
   // 1. מוסדות חדשים
@@ -14233,6 +14267,7 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
       if (Object.keys(upd).length) toUpdate.push({ id: girlMap[s.national_id], ...upd });
     } else {
       Object.keys(fromFile).forEach(k => { if (fromFile[k] === '') fromFile[k] = null; });
+      if (fromFile.city == null) delete fromFile.city;   // עיר ריקה → ברירת המחדל של המסד (העמודה לא מקבלת ריק)
       toInsert.push({
         national_id: s.national_id, ...fromFile,
         family_name: fromFile.family_name || '—', first_name: fromFile.first_name || '—',
@@ -14241,20 +14276,25 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     }
   });
 
-  // INSERT בפעימות
-  const BATCH = 200;
-  let insertedCount = 0;
-  for (let i = 0; i < toInsert.length; i += BATCH) {
-    const batch = toInsert.slice(i, i + BATCH);
-    const { error } = await sb.from('girls').insert(batch);
-    if (error) {
-      console.error(error);
-      const hint = mode === 'replace'
-        ? ' הנתונים הישנים לא נמחקו. יש לבדוק את הקובץ, למחוק ידנית את מה שנוסף אם צריך, ולהריץ שוב.'
-        : ' אפשר להריץ את הטעינה שוב — מה שכבר נוסף רק יתעדכן.';
-      throw new Error(`שגיאה בהוספה אחרי ${insertedCount} מתוך ${toInsert.length}: ${error.message}.${hint}`);
+  let deletedOld = 0;
+  if (mode === 'replace') {
+    // הכל-או-כלום בצד המסד
+    const { data: res, error } = await sb.rpc('replace_season_girls', { p_season_id: CURRENT_SEASON_ID, p_girls: toInsert });
+    if (error) { console.error(error); throw new Error('ההחלפה בוטלה, שום דבר לא השתנה: ' + error.message); }
+    deletedOld = (res && res.deleted) || 0;
+  } else {
+    // INSERT בפעימות
+    const BATCH = 200;
+    let insertedCount = 0;
+    for (let i = 0; i < toInsert.length; i += BATCH) {
+      const batch = toInsert.slice(i, i + BATCH);
+      const { error } = await sb.from('girls').insert(batch);
+      if (error) {
+        console.error(error);
+        throw new Error(`שגיאה בהוספה אחרי ${insertedCount} מתוך ${toInsert.length}: ${error.message}. אפשר להריץ את הטעינה שוב — מה שכבר נוסף רק יתעדכן.`);
+      }
+      insertedCount += batch.length;
     }
-    insertedCount += batch.length;
   }
 
   // UPDATE בלולאה (פר רשומה — כל אחת ערכים שונים)
@@ -14262,19 +14302,6 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     const { id, ...fields } = toUpdate[i];
     const { error } = await sb.from('girls').update(fields).eq('id', id);
     if (error) { console.error(error); throw new Error(`שגיאה בעדכון (רשומה ${i+1} מתוך ${toUpdate.length}): ${error.message}. אפשר להריץ שוב.`); }
-  }
-
-  // 3. "החלפה": עכשיו, אחרי שהכל נכנס — מחיקת הבנות הישנות לפי מזהה (בפעימות)
-  let deletedOld = 0;
-  for (let i = 0; i < oldGirlIds.length; i += BATCH) {
-    const chunk = oldGirlIds.slice(i, i + BATCH);
-    const { error } = await sb.from('girls').delete().in('id', chunk);
-    if (error) {
-      console.error(error);
-      throw new Error(`החדשות נטענו, אבל מחיקת הישנות נעצרה אחרי ${deletedOld} מתוך ${oldGirlIds.length}: ${error.message}. ` +
-        `כרגע יש כפילויות — יש להריץ שוב "החלף" עם אותו קובץ, או למחוק ידנית.`);
-    }
-    deletedOld += chunk.length;
   }
 
   toast(`✓ ${toInsert.length} נוספו, ${toUpdate.length} עודכנו, ${newSchools.length} מוסדות חדשים` +
