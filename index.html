@@ -3214,6 +3214,14 @@ async function _finishCurrent(commit) {
 
 // מוסדות לבחירת "יסודי" של בת: יסודיים (נתון מהמערכות) לחוד ושאר המוסדות לחוד, כל קבוצה לפי א"ב.
 // הרשימה מלאה בכוונה — במקרה קיצון אפשר לבחור גם מוסד שאינו יסודי.
+// שם עמודה בעברית לפי המפתח (לשינויים שנרשמו מעריכה בטבלה: placement_status, pref_1...).
+// אם אין עמודה כזו — המפתח עצמו.
+function _colLabel(k) {
+  if (k === 'season_id') return 'עונה';
+  const c = (typeof ALL_COLS !== 'undefined') && ALL_COLS.find(x => x.key === k);
+  return c ? c.label : k;
+}
+
 function _schoolGroups() {
   const byName = (a, b) => HE_CMP(a.name || '', b.name || '');
   const all = DATA.source_schools || [];
@@ -3527,7 +3535,7 @@ async function loadTimelineForGirl(girl) {
       what = `<b>מחיקה</b> מ־${log.table_name}`;
     } else {
       const lines = changes.map(k => {
-        const label = FIELD_LABELS[k] || k;
+        const label = FIELD_LABELS[k] || _colLabel(k);
         return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
       });
       what = lines.join(' · ') || '<i>שינוי טכני</i>';
@@ -10898,7 +10906,7 @@ async function showHistory(tab) {
     if (log.action === 'import_update') {
       if (changes.length === 0) return `<i>שינוי טכני${girlContext}</i>${importTag}`;
       const lns = changes.slice(0, 4).map(k => {
-        const label = FIELD_LABELS[k] || k;
+        const label = FIELD_LABELS[k] || _colLabel(k);
         return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
       });
       if (changes.length > 4) lns.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
@@ -10923,7 +10931,7 @@ async function showHistory(tab) {
     }
     if (changes.length === 0) return `<i>שינוי טכני ב־${tn}${girlContext}</i>`;
     const lines = changes.slice(0, 4).map(k => {
-      const label = FIELD_LABELS[k] || k;
+      const label = FIELD_LABELS[k] || _colLabel(k);
       const before = _esc(friendlyValue(k, oldV[k]));
       const after = _esc(friendlyValue(k, newV[k]));
       return `<span style="color:#64748b">${label}:</span> ${before} → <b>${after}</b>`;
