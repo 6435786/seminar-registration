@@ -13536,7 +13536,7 @@ async function _rep_buildPDF(sections) {
     pdf.text(bidi(`סה"כ בנות במחזור: ${(ROWS || []).length}`), PAGE_W / 2, y, { align: 'center' });
     y += 12;
     pdf.setFontSize(18);
-    pdf.text(bidi(`סה"כ שיבוץ עירייה: ${allReportRows.length}`), PAGE_W / 2, y, { align: 'center' });
+    pdf.text(bidi(`סה"כ: ${allReportRows.length}`), PAGE_W / 2, y, { align: 'center' });
     y += 16;
 
     // === פירוט סטטוסים — 4 שורות ===
