@@ -2783,7 +2783,9 @@ function applyFilters() {
 
     if (q) {
       const blob = `${r.family_name} ${r.first_name} ${r.national_id} ${r.mother_name||''} ${r.father_name||''} ${r.mother_phone||''} ${r.father_phone||''} ${r.community||''}`.toLowerCase();
-      if (!blob.includes(q)) return false;
+      // טלפון: מתעלמים ממקפים/רווחים ומה-0 בהתחלה (054-840-4306 = 0548404306 = 548404306)
+      const qPhone = /^[\d\s\-]{6,}$/.test(q) ? q.replace(/[\s\-]/g, '').replace(/^0+/, '') : '';
+      if (!blob.includes(q) && !(qPhone && blob.includes(qPhone))) return false;
     }
     return true;
   });
@@ -3244,6 +3246,7 @@ async function saveEdit(row, col, newValue) {
     return;
   }
   if (e.table === 'girls') {
+    if (/_phone$/.test(e.dbField)) newValue = _normPhone(newValue);
     const { data, error } = await sb.from('girls').update({ [e.dbField]: newValue }).eq('id', row.id).select();
     if (error) throw error;
     if (!data || data.length === 0) throw new Error('הפעולה נכשלה — ייתכן שאין הרשאה');
@@ -3815,7 +3818,7 @@ async function _createNewGirl(pending) {
   const girlFields = ['national_id','first_name','family_name','source_school_id','sector','community','address_street','address_number','city','mother_name','mother_national_id','mother_phone','father_name','father_national_id','father_phone','email','notes','inquiry_made'];
   const girlRow = {};
   girlFields.forEach(k => {
-    if (pending[k] !== undefined) girlRow[k] = pending[k];
+    if (pending[k] !== undefined) girlRow[k] = /_phone$/.test(k) ? _normPhone(pending[k]) : pending[k];
   });
   girlRow.season_id = CURRENT_SEASON_ID;
   const { data: newGirl, error } = await sb.from('girls').insert(girlRow).select().single();
@@ -3829,7 +3832,7 @@ async function _applyModalChanges(row, pending) {
   // עדכוני girls
   const girlUpdate = {};
   ['national_id','first_name','family_name','source_school_id','sector','community','address_street','address_number','city','mother_name','mother_national_id','mother_phone','father_name','father_national_id','father_phone','email','notes','inquiry_made'].forEach(k => {
-    if (pending[k] !== undefined) girlUpdate[k] = pending[k];
+    if (pending[k] !== undefined) girlUpdate[k] = /_phone$/.test(k) ? _normPhone(pending[k]) : pending[k];
   });
   const oldValues = {};
   Object.keys(girlUpdate).forEach(k => { oldValues[k] = row[k]; });
@@ -4503,12 +4506,18 @@ function dashShowAll() {
   renderDashboard();
 }
 
-function renderKPIs() {
-  const rows = DASH.data;
+// ספירת שיבוצים — הגדרה אחת לכל המסכים (דשבורד, סיכום ההיסטוריה).
+// משובצת = יש סמינר בשיבוץ. סטטוס ממלאים רק כשיש משהו חריג, ולכן סמינר בלי סטטוס = משובצת רגילה.
+function _placementCounts(rows) {
   const total = rows.length;
   const placed = rows.filter(r => r.placement_seminar && !['עדיין לא שובץ','מקדמת',''].includes(r.placement_seminar)).length;
-  const pending = total - placed;
   const committee = rows.filter(r => ['ועדת רבנים','לבירור'].includes(r.placement_status)).length;
+  return { total, placed, pending: total - placed, committee };
+}
+
+function renderKPIs() {
+  const rows = DASH.data;
+  const { total, placed, pending, committee } = _placementCounts(rows);
 
   document.getElementById('kpi_row').innerHTML = `
     <div class="kpi-card">
@@ -5821,7 +5830,7 @@ async function _processImportFile(rawRows, filename) {
     const row = { _xlsxRow: xlsxRowNum };
     for (const col of GIRLS_IMPORT_COLS) {
       const v = norm(r[headerToColIdx[col.header]]);
-      row[col.dbField] = v;
+      row[col.dbField] = col.validate === 'phone' ? _normPhone(v) : v;
     }
 
     // 1. שדות חובה
@@ -10996,16 +11005,12 @@ async function showHistory(tab) {
         const regs = r._regs || [];
         return regs.some(reg => reg.seminar_id && !reg.response);
       }).length;
-      // בנות שמחכות לשיבוץ — אין שיבוץ או שיש סטטוס שאינו "סופי" וגם לא חיובי
-      const POSITIVE = new Set(['חיובי', 'שיבוץ בהסכמה']);
-      const waitingPlacement = rows.filter(r => {
-        const plc = r._plc;
-        if (!plc || !plc.seminar_id) return true;  // אין שיבוץ
-        return !POSITIVE.has(plc.status);  // יש שיבוץ אבל לא חיובי
-      }).length;
+      // שיבוצים — אותה הגדרה כמו בדשבורד (_placementCounts)
+      const pc = _placementCounts(rows);
       const parts = [];
       if (noResponse) parts.push(`<b>${noResponse}</b> בנות ללא תשובה`);
-      if (waitingPlacement) parts.push(`<b>${waitingPlacement}</b> בנות מחכות לשיבוץ`);
+      if (pc.pending) parts.push(`<b>${pc.pending}</b> ממתינות לשיבוץ`);
+      if (pc.committee) parts.push(`<b>${pc.committee}</b> בוועדת רבנים / לבירור`);
       if (parts.length) {
         currentLine = `<div style="margin-top:10px; padding-top:8px; border-top:1px dashed #cbd5e1; color:var(--text); font-size:13px;">⏳ נכון לעכשיו: ${parts.join(' · ')}</div>`;
       }
@@ -13913,6 +13918,20 @@ function _normStr(v) {
   return s || null;
 }
 
+// טלפון: ספרות בלבד, ו-0 בהתחלה שאקסל מוחק (נייד 5XXXXXXXX / קווי 2,3,4,8,9 + 7 ספרות).
+// "0" לבד / ריק = אין טלפון. ערך עם אותיות נשמר כמו שהוא (לא מנחשים).
+function _normPhone(v) {
+  if (v == null) return null;
+  const raw = String(v).trim();
+  if (!raw) return null;
+  const d = raw.replace(/[\s\-.()\u200e\u200f\u202a-\u202e]/g, '');
+  if (!/^\d+$/.test(d)) return raw;
+  if (/^0*$/.test(d)) return null;
+  if (/^5\d{8}$/.test(d)) return '0' + d;
+  if (/^[23489]\d{7}$/.test(d)) return '0' + d;
+  return d;
+}
+
 async function processLoadStudents(rows, filename, mode, opts = {}) {
   const skipConfirm = !!opts.skipConfirm;
   const headerRow = _findStudentsHeaderRow(rows);
@@ -13935,10 +13954,10 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     address_number: _normStr(r[10]),
     father_national_id: _normDigits(r[12]),
     father_name: _normStr(r[13]),
-    father_phone: _normStr(r[14]),
+    father_phone: _normPhone(r[14]),
     mother_national_id: _normDigits(r[15]),
     mother_name: _normStr(r[16]),
-    mother_phone: _normStr(r[17]),
+    mother_phone: _normPhone(r[17]),
   })).filter(s => s.national_id && s.national_id.length >= 6);
 
   // מפתח מוסד — סמל מוסד בלבד. אם אין סמל, נופלים לשם.
