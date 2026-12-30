@@ -161,10 +161,7 @@ function renderCell(col, r) {
   // מכתב הורים — checkmark אם נשלח, ריק אם לא. ריחוף = תאריך + שעה
   if (col.edit && col.edit.type === 'parent_letter') {
     if (!v) return '<span style="color:var(--muted)">—</span>';
-    const d = new Date(v);
-    const tip = d.toLocaleDateString('he-IL', { day:'2-digit', month:'2-digit', year:'2-digit' }) + ' ' +
-                d.toLocaleTimeString('he-IL', { hour:'2-digit', minute:'2-digit' });
-    return `<span style="color:#059669; font-weight:600;" title="נשלח: ${tip}">✓</span>`;
+    return `<span style="color:#059669; font-weight:600;" title="נשלח: ${_fmtDateTime(v)}">✓</span>`;
   }
   // ת.ז — אם לא תקינה, להציג בצבע שונה
   if ((col.key === 'national_id' || col.key === 'mother_national_id' || col.key === 'father_national_id') && v && !isValidIsraeliId(v)) {
@@ -173,20 +170,6 @@ function renderCell(col, r) {
   return v == null ? '' : _esc(String(v));
 }
 
-// אימות ת.ז ישראלית — אלגוריתם רשמי של משרד הפנים
-function isValidIsraeliId(id) {
-  if (!id) return false;
-  const s = String(id).replace(/\D/g, '');
-  if (s.length < 5 || s.length > 9) return false;
-  const padded = s.padStart(9, '0');
-  let sum = 0;
-  for (let i = 0; i < 9; i++) {
-    let n = parseInt(padded[i]) * ((i % 2) + 1);
-    if (n > 9) n -= 9;
-    sum += n;
-  }
-  return sum % 10 === 0;
-}
 
 function cellClass(col) {
   const e = col.edit;
@@ -465,21 +448,6 @@ function applyFilters() {
   if (typeof updateMobileStatsBar === 'function') updateMobileStatsBar();
 }
 
-const EMPTY_MARKER = '<ריקים>';
-function uniq(arr) { return [...new Set(arr.filter(x => x != null && x !== ''))].sort((a,b)=>HE_CMP(String(a), String(b))); }
-// מוסיף <ריקים> בראש אם יש ערכים ריקים
-// תאריך היום לפי השעון המקומי (YYYY-MM-DD). toISOString נותן UTC, ובלילה זה אתמול.
-function _localDateStr(d = new Date()) {
-  const z = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
-}
-
-function uniqWithEmpty(arr) {
-  const values = arr.map(x => (x == null || x === '') ? null : x);
-  const hasEmpty = values.some(v => v === null);
-  const unique = [...new Set(values.filter(v => v !== null))].sort((a,b)=>HE_CMP(String(a), String(b)));
-  return hasEmpty ? [EMPTY_MARKER, ...unique] : unique;
-}
 
 // מקור ערכים לכל שדה סינון:
 //   'any_seminar' — כל שמות הסמינרים מהמסד
@@ -877,33 +845,6 @@ async function _finishCurrent(commit) {
 
 // מוסדות לבחירת "יסודי" של בת: יסודיים (נתון מהמערכות) לחוד ושאר המוסדות לחוד, כל קבוצה לפי א"ב.
 // הרשימה מלאה בכוונה — במקרה קיצון אפשר לבחור גם מוסד שאינו יסודי.
-// שם עמודה בעברית לפי המפתח (לשינויים שנרשמו מעריכה בטבלה: placement_status, pref_1...).
-// אם אין עמודה כזו — המפתח עצמו.
-function _colLabel(k) {
-  if (AUDIT_FIELD_LABELS[k]) return AUDIT_FIELD_LABELS[k];
-  const c = (typeof ALL_COLS !== 'undefined') && ALL_COLS.find(x => x.key === k);
-  return c ? c.label : k;
-}
-// תוויות לשדות מסד כפי שהם נרשמים ביומן (שמות עמודות אמיתיים של girls / registrations / placements)
-const AUDIT_FIELD_LABELS = {
-  season_id: 'עונה', national_id: 'ת.ז', family_name: 'שם משפחה', first_name: 'שם פרטי',
-  notes: 'הערה', sector: 'שיוך', community: 'קהילה', city: 'עיר',
-  address_street: 'רחוב', address_number: 'בית',
-  mother_name: 'שם אם', mother_phone: 'טלפון אם', mother_national_id: 'ת.ז אם',
-  father_name: 'שם אב', father_phone: 'טלפון אב', father_national_id: 'ת.ז אב',
-  email: 'מייל', inquiry_made: 'פניה', source_school_id: 'יסודי',
-  seminar_id: 'סמינר', response: 'תשובה', class_type: 'א-ו', class_variant: 'מקבילה',
-  preference_order: 'העדפה', status: 'סטטוס', is_final: 'סופי',
-  parent_letter_sent_at: 'מכתב הורים נשלח', is_archived: 'בארכיון',
-};
-// עמודות שמותר לשחזר דרך "בטל פעולה" בהיסטוריה — לפי טבלה
-const UNDOABLE_COLS = {
-  girls: new Set(['national_id','first_name','family_name','source_school_id','sector','community',
-    'address_street','address_number','city','mother_name','mother_national_id','mother_phone',
-    'father_name','father_national_id','father_phone','email','notes','inquiry_made']),
-  registrations: new Set(['seminar_id','response','class_type','class_variant','notes']),
-  placements: new Set(['seminar_id','status','is_final','notes','parent_letter_sent_at']),
-};
 
 function _schoolGroups() {
   const byName = (a, b) => HE_CMP(a.name || '', b.name || '');
@@ -973,32 +914,6 @@ async function saveEdit(row, col, newValue) {
   return null;
 }
 
-// --- עזרי כתיבה למסד: כל עדכון מאומת (שורה אחת לפחות נפגעה), כל הוספה מחזירה את השורה ---
-function _seminarIdByName(name) {
-  if (name == null || name === '') return null;
-  const sem = (DATA.seminars || []).find(s => s.name === name);
-  return sem ? sem.id : null;
-}
-async function _dbUpdate(table, id, fields) {
-  const { data, error } = await sb.from(table).update(fields).eq('id', id).select('id');
-  if (error) throw error;
-  if (!data || data.length === 0) throw new Error('הפעולה נכשלה — הרשומה לא נמצאה או שאין הרשאה');
-  return data[0];
-}
-async function _dbInsert(table, payload) {
-  const { data, error } = await sb.from(table).insert(payload).select().single();
-  if (error) throw error;
-  return data;
-}
-// תיאור לרישום ביומן: תמיד מזהה הרשומה האמיתית (placements.id / registrations.id) ושמות עמודות של המסד.
-// girl_id נוסף לערכים כדי שההיסטוריה תדע לאיזו בת זה שייך גם אם הרשומה נמחקה בינתיים.
-function _auditDesc(table, record_id, action, oldV, newV) {
-  return { table, record_id, action, old: oldV, new: newV };
-}
-async function _auditFromDesc(desc, actionOverride) {
-  if (!desc) return;
-  await auditLog(desc.table, desc.record_id, actionOverride || desc.action, desc.old, desc.new);
-}
 
 async function refreshRow(gid) {
   // שליפה מחודשת של נתוני התלמידה (פשוט — שולף הכל מחדש את הרישומים והשיבוץ שלה)
@@ -1169,19 +1084,6 @@ function subscribeRealtime() {
     .subscribe();
 }
 
-async function auditLog(table_name, record_id, action, old_value, new_value) {
-  try {
-    await sb.from('audit_log').insert({
-      table_name, record_id, action,
-      old_value: old_value ? JSON.parse(JSON.stringify(old_value)) : null,
-      new_value: new_value ? JSON.parse(JSON.stringify(new_value)) : null,
-      user_id: CURRENT_USER && CURRENT_USER.id ? CURRENT_USER.id : null,
-      season_id: CURRENT_SEASON_ID,
-    });
-  } catch (e) {
-    console.error('audit log failed:', e);
-  }
-}
 
 // ============================================================
 // Undo / Redo (session-only)

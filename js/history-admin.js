@@ -43,41 +43,7 @@ async function showHistory(tab) {
   const plcToGirl = {};
   (DATA.placements || []).forEach(p => { plcToGirl[p.id] = p.girl_id; });
 
-  const dt = (s) => {
-    const d = new Date(s);
-    const today = new Date(); today.setHours(0,0,0,0);
-    const dDay = new Date(d); dDay.setHours(0,0,0,0);
-    const yDay = new Date(today); yDay.setDate(yDay.getDate() - 1);
-    let datePart;
-    if (dDay.getTime() === today.getTime()) datePart = 'היום';
-    else if (dDay.getTime() === yDay.getTime()) datePart = 'אתמול';
-    else datePart = d.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' });
-    return datePart + ' ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-  };
-
-  const FIELD_LABELS = {
-    family_name: 'שם משפחה', first_name: 'שם פרטי', national_id: 'ת.ז',
-    notes: 'הערה', sector: 'שיוך', community: 'קהילה',
-    address_street: 'רחוב', address_number: 'בית',
-    mother_name: 'שם אם', mother_phone: 'טלפון אם',
-    father_name: 'שם אב', father_phone: 'טלפון אב', email: 'מייל',
-    source_school_id: 'בי״ס מוצא',
-    seminar_id: 'סמינר', response: 'תשובה', class_type: 'א-ו',
-    preference_order: 'העדפה', status: 'סטטוס', is_final: 'סופי',
-  };
-  const PREF_LABELS = { pref_1: 'העדפה 1', pref_2: 'העדפה 2', advance: 'מקדמת' };
-
-  const friendlyValue = (key, val) => {
-    if (val == null || val === '') return '(ריק)';
-    if (key === 'seminar_id') return (semByID[val] || {}).name || (typeof val === 'string' && !/^\d+$/.test(val) ? val : `סמינר ${val}`);
-    if (key === 'source_school_id') {
-      const s = (DATA.source_schools || []).find(x => x.id === val);
-      return s ? s.name : `מוסד ${val}`;
-    }
-    if (key === 'preference_order') return PREF_LABELS[val] || val;
-    if (typeof val === 'boolean') return val ? '✓ כן' : '— לא';
-    return String(val);
-  };
+  const dt = (s) => _fmtDateTime(s, { relative: true });
 
   const describe = (log) => {
     const tn = log.table_name;
@@ -111,8 +77,8 @@ async function showHistory(tab) {
     if (log.action === 'import_update') {
       if (changes.length === 0) return `<i>שינוי טכני${girlContext}</i>${importTag}`;
       const lns = changes.slice(0, 4).map(k => {
-        const label = FIELD_LABELS[k] || _colLabel(k);
-        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
+        const label = _colLabel(k);
+        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyAuditValue(k, oldV[k]))} → <b>${_esc(friendlyAuditValue(k, newV[k]))}</b>`;
       });
       if (changes.length > 4) lns.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
       return `<b>עדכון${girlContext}</b>${importTag}<br><span style="font-size:12px">${lns.join(' · ')}</span>`;
@@ -136,9 +102,9 @@ async function showHistory(tab) {
     }
     if (changes.length === 0) return `<i>שינוי טכני ב־${tn}${girlContext}</i>`;
     const lines = changes.slice(0, 4).map(k => {
-      const label = FIELD_LABELS[k] || _colLabel(k);
-      const before = _esc(friendlyValue(k, oldV[k]));
-      const after = _esc(friendlyValue(k, newV[k]));
+      const label = _colLabel(k);
+      const before = _esc(friendlyAuditValue(k, oldV[k]));
+      const after = _esc(friendlyAuditValue(k, newV[k]));
       return `<span style="color:#64748b">${label}:</span> ${before} → <b>${after}</b>`;
     });
     if (changes.length > 4) lines.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
@@ -322,12 +288,7 @@ document.addEventListener('keydown', e => {
 });
 
 function triggerRestore() {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.json';
-  inp.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  _pickFileSimple('.json', async (file) => {
     try {
       const text = await file.text();
       const backup = JSON.parse(text);
@@ -356,8 +317,7 @@ function triggerRestore() {
       console.error(err);
       alert('שגיאה בקריאת הקובץ: ' + err.message);
     }
-  };
-  inp.click();
+  });
 }
 
 async function doRestore(backup) {

@@ -387,23 +387,8 @@ function exportMainTableToExcel() {
     return r;
   });
 
-  const ws = XLSX.utils.json_to_sheet(data, { header: headers });
-  ws['!views'] = [{ RTL: true }];
-  ws['!cols'] = visibleCols.map(c => {
-    let maxLen = c.label.length;
-    data.forEach(row => {
-      const v = String(row[c.label] ?? '');
-      if (v.length > maxLen) maxLen = v.length;
-    });
-    return { wch: Math.min(Math.max(maxLen + 4, 10), 60) };
-  });
-
-  const wb = XLSX.utils.book_new();
-  wb.Workbook = { Views: [{ RTL: true }] };
   const seasonName = (SEASONS.find(s => s.id === CURRENT_SEASON_ID) || {}).name || '';
-  const ts = _localDateStr();
-  XLSX.utils.book_append_sheet(wb, ws, 'תלמידות');
-  XLSX.writeFile(wb, `רישום סמינרים ${seasonName} ${ts}.xlsx`);
+  _downloadXlsx({ rows: data, headers, sheet: 'תלמידות', filename: `רישום סמינרים ${seasonName} ${_localDateStr()}.xlsx` });
   toast(`יוצאו ${data.length} תלמידות ✓`);
 }
 

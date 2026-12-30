@@ -142,41 +142,7 @@ async function loadTimelineForGirl(girl) {
   const semByID = {};
   (DATA.seminars || []).forEach(s => { semByID[s.id] = s; });
 
-  const dt = (s) => {
-    const d = new Date(s);
-    return d.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' +
-           d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-  };
-
-  const FIELD_LABELS = {
-    family_name: 'שם משפחה', first_name: 'שם פרטי', notes: 'הערה',
-    sector: 'שיוך', community: 'קהילה',
-    address_street: 'רחוב', address_number: 'בית',
-    mother_name: 'שם אם', mother_phone: 'טלפון אם',
-    father_name: 'שם אב', father_phone: 'טלפון אב', email: 'מייל',
-    source_school_id: 'בי״ס מוצא',
-    seminar_id: 'סמינר', response: 'תשובה', class_type: 'א-ו',
-    preference_order: 'העדפה', status: 'סטטוס', is_final: 'סופי',
-    parent_letter_sent_at: 'מכתב הורים נשלח',
-  };
-  const PREF_LABELS = { pref_1: 'העדפה 1', pref_2: 'העדפה 2', advance: 'מקדמת' };
-
-  const friendlyValue = (key, val) => {
-    if (val == null || val === '') return '(ריק)';
-    if (key === 'seminar_id') return (semByID[val] || {}).name || (typeof val === 'string' && !/^\d+$/.test(val) ? val : `#${val}`);
-    if (key === 'source_school_id') {
-      const s = (DATA.source_schools || []).find(x => x.id === val);
-      return s ? s.name : `#${val}`;
-    }
-    if (key === 'preference_order') return PREF_LABELS[val] || val;
-    if (key === 'parent_letter_sent_at' && val) {
-      const d = new Date(val);
-      return d.toLocaleDateString('he-IL', { day:'2-digit', month:'2-digit', year:'2-digit' }) + ' ' +
-             d.toLocaleTimeString('he-IL', { hour:'2-digit', minute:'2-digit' });
-    }
-    if (typeof val === 'boolean') return val ? '✓ כן' : '— לא';
-    return String(val);
-  };
+  const dt = (s) => _fmtDateTime(s);
 
   container.innerHTML = entries.map(log => {
     const u = userByUid[log.user_id];
@@ -201,8 +167,8 @@ async function loadTimelineForGirl(girl) {
       what = `<b>מחיקה</b> מ־${log.table_name}`;
     } else {
       const lines = changes.map(k => {
-        const label = FIELD_LABELS[k] || _colLabel(k);
-        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyValue(k, oldV[k]))} → <b>${_esc(friendlyValue(k, newV[k]))}</b>`;
+        const label = _colLabel(k);
+        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyAuditValue(k, oldV[k]))} → <b>${_esc(friendlyAuditValue(k, newV[k]))}</b>`;
       });
       what = lines.join(' · ') || '<i>שינוי טכני</i>';
     }
@@ -246,14 +212,6 @@ function closeModal() {
   closeSidePanel();
 }
 
-function _esc(v) {
-  return String(v == null ? '' : v)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function renderModalBody() {
   if (!CURRENT_MODAL) return;

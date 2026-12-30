@@ -111,25 +111,7 @@ async function downloadGirlsImportTemplate() {
     });
   }
 
-  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
-  ws['!views'] = [{ RTL: true }];
-  // רוחב עמודות מותאם לתוכן
-  ws['!cols'] = headers.map((h, idx) => {
-    let maxLen = h.length;
-    rows.forEach(r => {
-      const v = String(r[h] ?? '');
-      if (v.length > maxLen) maxLen = v.length;
-    });
-    return { wch: Math.min(Math.max(maxLen + 4, 12), 50) };
-  });
-  // קיבוע שורת הכותרת
-  ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-
-  const wb = XLSX.utils.book_new();
-  wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, ws, 'בנות');
-  const ts = _localDateStr();
-  XLSX.writeFile(wb, `רשימת_בנות_${ts}.xlsx`, { bookType: 'xlsx', cellStyles: true });
+  _downloadXlsx({ rows, headers, sheet: 'בנות', filename: `רשימת_בנות_${_localDateStr()}.xlsx`, minW: 12, maxW: 50, freezeHeader: true });
 
   toast(`הורד ✓ — ${girls.length} בנות בקובץ`);
 }
@@ -137,43 +119,7 @@ async function downloadGirlsImportTemplate() {
 // state של תהליך ייבוא בנות — נשמר בזיכרון בלבד (לא DB)
 let GIRLS_IMPORT_STATE = null;
 
-// עוקף את מגבלת 1000 השורות של Supabase ע"י pagination ב־range
-// queryBuilder = פונקציה שמקבלת את הצופה־ר־PostgrestBuilder ומחזירה אותו עם פילטרים/סדר
-async function _fetchAllPaged(queryBuilder) {
-  const PAGE = 1000;
-  let all = [];
-  let offset = 0;
-  while (true) {
-    const q = queryBuilder().order('id', { ascending: true }).range(offset, offset + PAGE - 1);
-    const { data, error } = await q;
-    if (error) throw error;
-    if (!data || !data.length) break;
-    all = all.concat(data);
-    if (data.length < PAGE) break;
-    offset += PAGE;
-  }
-  return all;
-}
 
-// בדיקת ספרת ביקורת של ת.ז. ישראלית (אלגוריתם רשמי)
-function _validateIsraeliId(id) {
-  if (id == null) return false;
-  let s = String(id).trim();
-  if (!/^\d+$/.test(s)) return false;
-  if (s.length < 5 || s.length > 9) return false;
-  // ריפוד באפסים מובילים ל־9 ספרות
-  s = s.padStart(9, '0');
-  let sum = 0;
-  for (let i = 0; i < 9; i++) {
-    let d = parseInt(s[i], 10);
-    if (i % 2 === 1) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
 
 function _validateEmailFormat(em) {
   if (!em) return true;  // ריק = מותר
@@ -182,26 +128,11 @@ function _validateEmailFormat(em) {
 
 // טריגר: בחירת קובץ → קריאה → ולידציה → תצוגה
 async function triggerGirlsImport() {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.xlsx,.xls';
-  inp.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      toast('קורא קובץ...');
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      // raw[0] = headers, raw[1..] = data
-      await _processImportFile(raw, file.name);
-    } catch (err) {
-      console.error(err);
-      toast('שגיאה בקריאת הקובץ: ' + err.message, 'warn');
-    }
-  };
-  inp.click();
+  // raw[0] = headers, raw[1..] = data
+  _pickExcelRows(async (raw, file) => {
+    try { await _processImportFile(raw, file.name); }
+    catch (err) { console.error(err); toast('שגיאה בקריאת הקובץ: ' + err.message, 'warn'); }
+  });
 }
 
 async function _processImportFile(rawRows, filename) {
@@ -268,7 +199,7 @@ async function _processImportFile(rawRows, filename) {
     const nidRaw = row.national_id;
     const isResidentNumber = /^15/.test(nidRaw);
     if (!isResidentNumber) {
-      if (!_validateIsraeliId(nidRaw)) {
+      if (!isValidIsraeliId(nidRaw)) {
         warnings.push({ row: xlsxRowNum, msg: `ת.ז. לא תקינה (ייתכן מספר דרכון): ${nidRaw}` });
       } else {
         // נירמול: ריפוד באפסים מובילים אם 8 ספרות
@@ -1120,39 +1051,17 @@ function openLoadSourceModal() {
 function triggerLoadStudents() {
   const modeEl = document.querySelector('input[name="students_mode"]:checked');
   const mode = modeEl ? modeEl.value : 'add';
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.xlsx,.xls';
-  inp.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      await processLoadStudents(rows, file.name, mode);
-    } catch (err) { toast('שגיאה: ' + err.message, 'warn'); console.error(err); }
-  };
-  inp.click();
+  _pickExcelRows(async (rows, file) => {
+    try { await processLoadStudents(rows, file.name, mode); }
+    catch (err) { toast('שגיאה: ' + err.message, 'warn'); console.error(err); }
+  });
 }
 
 function triggerLoadSiblings() {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.xlsx,.xls';
-  inp.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      await processLoadSiblings(rows, file.name);
-    } catch (err) { toast('שגיאה: ' + err.message, 'warn'); console.error(err); }
-  };
-  inp.click();
+  _pickExcelRows(async (rows, file) => {
+    try { await processLoadSiblings(rows, file.name); }
+    catch (err) { toast('שגיאה: ' + err.message, 'warn'); console.error(err); }
+  });
 }
 
 // ---------- תלמידות ----------
@@ -1166,51 +1075,6 @@ function _findStudentsHeaderRow(rows) {
   return 0;
 }
 
-function _normDigits(v) {
-  if (v == null) return null;
-  const s = String(v).trim();
-  const d = s.replace(/\D/g, '');
-  return d || null;
-}
-// ת.ז. של בת — נרמול אחיד לכל המסלולים (טעינת מקור, ייבוא, כרטיס): ספרות בלבד,
-// ו-5–8 ספרות מרופדות באפסים ל-9 (אקסל מוחק אפסים מובילים). 9 ספרות ומעלה — כמו שהוא (דרכונים/מספרי תושב).
-function _normNid(v) {
-  const d = _normDigits(v);
-  if (!d) return null;
-  return (d.length >= 5 && d.length < 9) ? d.padStart(9, '0') : d;
-}
-
-// ניקוי טקסט: מסיר תווים נסתרים (כיווניות / רוחב-אפס — מגיעים בהעתק-הדבק מוורד/וואטסאפ),
-// רווח קשיח → רווח רגיל, ורווחים בקצוות. תווים כאלה שוברים מיילים והשוואות (סמל מוסד וכו').
-// מייל בתוך טקסט עברי: מבודד כטקסט משמאל-לימין, אחרת "6435786@gmail.com" מוצג "gmail.com@6435786"
-function _emailHtml(e) {
-  return e ? `<bdi dir="ltr">${_esc(e)}</bdi>` : '';
-}
-
-function _cleanText(v) {
-  if (v == null) return v;
-  return String(v).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\u00a0/g, ' ').trim();
-}
-
-function _normStr(v) {
-  if (v == null) return null;
-  const s = _cleanText(v);
-  return s || null;
-}
-
-// טלפון: ספרות בלבד, ו-0 בהתחלה שאקסל מוחק (נייד 5XXXXXXXX / קווי 2,3,4,8,9 + 7 ספרות).
-// "0" לבד / ריק = אין טלפון. ערך עם אותיות נשמר כמו שהוא (לא מנחשים).
-function _normPhone(v) {
-  if (v == null) return null;
-  const raw = String(v).trim();
-  if (!raw) return null;
-  const d = raw.replace(/[\s\-.()\u200e\u200f\u202a-\u202e]/g, '');
-  if (!/^\d+$/.test(d)) return raw;
-  if (/^0*$/.test(d)) return null;
-  if (/^5\d{8}$/.test(d)) return '0' + d;
-  if (/^[23489]\d{7}$/.test(d)) return '0' + d;
-  return d;
-}
 
 async function processLoadStudents(rows, filename, mode, opts = {}) {
   const skipConfirm = !!opts.skipConfirm;

@@ -550,3 +550,249 @@ function badge(text, kind='neutral') {
   return `<span class="badge ${k}">${_esc(text)}</span>`;
 }
 
+// ============================================================
+// כלים משותפים לכל המסכים (בריחת HTML, תאריכים, ניקוי ערכים, מסד, יומן, קבצים)
+// ============================================================
+function _esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const EMPTY_MARKER = '<ריקים>';
+function uniq(arr) { return [...new Set(arr.filter(x => x != null && x !== ''))].sort((a,b)=>HE_CMP(String(a), String(b))); }
+// מוסיף <ריקים> בראש אם יש ערכים ריקים
+// תאריך היום לפי השעון המקומי (YYYY-MM-DD). toISOString נותן UTC, ובלילה זה אתמול.
+function _localDateStr(d = new Date()) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+
+function uniqWithEmpty(arr) {
+  const values = arr.map(x => (x == null || x === '') ? null : x);
+  const hasEmpty = values.some(v => v === null);
+  const unique = [...new Set(values.filter(v => v !== null))].sort((a,b)=>HE_CMP(String(a), String(b)));
+  return hasEmpty ? [EMPTY_MARKER, ...unique] : unique;
+}
+
+// שם עמודה בעברית לפי המפתח (לשינויים שנרשמו מעריכה בטבלה: placement_status, pref_1...).
+// אם אין עמודה כזו — המפתח עצמו.
+function _colLabel(k) {
+  if (AUDIT_FIELD_LABELS[k]) return AUDIT_FIELD_LABELS[k];
+  const c = (typeof ALL_COLS !== 'undefined') && ALL_COLS.find(x => x.key === k);
+  return c ? c.label : k;
+}
+// תוויות לשדות מסד כפי שהם נרשמים ביומן (שמות עמודות אמיתיים של girls / registrations / placements)
+const AUDIT_FIELD_LABELS = {
+  season_id: 'עונה', national_id: 'ת.ז', family_name: 'שם משפחה', first_name: 'שם פרטי',
+  notes: 'הערה', sector: 'שיוך', community: 'קהילה', city: 'עיר',
+  address_street: 'רחוב', address_number: 'בית',
+  mother_name: 'שם אם', mother_phone: 'טלפון אם', mother_national_id: 'ת.ז אם',
+  father_name: 'שם אב', father_phone: 'טלפון אב', father_national_id: 'ת.ז אב',
+  email: 'מייל', inquiry_made: 'פניה', source_school_id: 'יסודי',
+  seminar_id: 'סמינר', response: 'תשובה', class_type: 'א-ו', class_variant: 'מקבילה',
+  preference_order: 'העדפה', status: 'סטטוס', is_final: 'סופי',
+  parent_letter_sent_at: 'מכתב הורים נשלח', is_archived: 'בארכיון',
+};
+// עמודות שמותר לשחזר דרך "בטל פעולה" בהיסטוריה — לפי טבלה
+const UNDOABLE_COLS = {
+  girls: new Set(['national_id','first_name','family_name','source_school_id','sector','community',
+    'address_street','address_number','city','mother_name','mother_national_id','mother_phone',
+    'father_name','father_national_id','father_phone','email','notes','inquiry_made']),
+  registrations: new Set(['seminar_id','response','class_type','class_variant','notes']),
+  placements: new Set(['seminar_id','status','is_final','notes','parent_letter_sent_at']),
+};
+
+// --- עזרי כתיבה למסד: כל עדכון מאומת (שורה אחת לפחות נפגעה), כל הוספה מחזירה את השורה ---
+function _seminarIdByName(name) {
+  if (name == null || name === '') return null;
+  const sem = (DATA.seminars || []).find(s => s.name === name);
+  return sem ? sem.id : null;
+}
+async function _dbUpdate(table, id, fields) {
+  const { data, error } = await sb.from(table).update(fields).eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error('הפעולה נכשלה — הרשומה לא נמצאה או שאין הרשאה');
+  return data[0];
+}
+async function _dbInsert(table, payload) {
+  const { data, error } = await sb.from(table).insert(payload).select().single();
+  if (error) throw error;
+  return data;
+}
+// תיאור לרישום ביומן: תמיד מזהה הרשומה האמיתית (placements.id / registrations.id) ושמות עמודות של המסד.
+// girl_id נוסף לערכים כדי שההיסטוריה תדע לאיזו בת זה שייך גם אם הרשומה נמחקה בינתיים.
+function _auditDesc(table, record_id, action, oldV, newV) {
+  return { table, record_id, action, old: oldV, new: newV };
+}
+async function _auditFromDesc(desc, actionOverride) {
+  if (!desc) return;
+  await auditLog(desc.table, desc.record_id, actionOverride || desc.action, desc.old, desc.new);
+}
+
+async function auditLog(table_name, record_id, action, old_value, new_value) {
+  try {
+    await sb.from('audit_log').insert({
+      table_name, record_id, action,
+      old_value: old_value ? JSON.parse(JSON.stringify(old_value)) : null,
+      new_value: new_value ? JSON.parse(JSON.stringify(new_value)) : null,
+      user_id: CURRENT_USER && CURRENT_USER.id ? CURRENT_USER.id : null,
+      season_id: CURRENT_SEASON_ID,
+    });
+  } catch (e) {
+    console.error('audit log failed:', e);
+  }
+}
+
+// עוקף את מגבלת 1000 השורות של Supabase ע"י pagination ב־range
+// queryBuilder = פונקציה שמקבלת את הצופה־ר־PostgrestBuilder ומחזירה אותו עם פילטרים/סדר
+async function _fetchAllPaged(queryBuilder) {
+  const PAGE = 1000;
+  let all = [];
+  let offset = 0;
+  while (true) {
+    const q = queryBuilder().order('id', { ascending: true }).range(offset, offset + PAGE - 1);
+    const { data, error } = await q;
+    if (error) throw error;
+    if (!data || !data.length) break;
+    all = all.concat(data);
+    if (data.length < PAGE) break;
+    offset += PAGE;
+  }
+  return all;
+}
+
+function _normDigits(v) {
+  if (v == null) return null;
+  const s = String(v).trim();
+  const d = s.replace(/\D/g, '');
+  return d || null;
+}
+// ת.ז. של בת — נרמול אחיד לכל המסלולים (טעינת מקור, ייבוא, כרטיס): ספרות בלבד,
+// ו-5–8 ספרות מרופדות באפסים ל-9 (אקסל מוחק אפסים מובילים). 9 ספרות ומעלה — כמו שהוא (דרכונים/מספרי תושב).
+function _normNid(v) {
+  const d = _normDigits(v);
+  if (!d) return null;
+  return (d.length >= 5 && d.length < 9) ? d.padStart(9, '0') : d;
+}
+
+// ניקוי טקסט: מסיר תווים נסתרים (כיווניות / רוחב-אפס — מגיעים בהעתק-הדבק מוורד/וואטסאפ),
+// רווח קשיח → רווח רגיל, ורווחים בקצוות. תווים כאלה שוברים מיילים והשוואות (סמל מוסד וכו').
+// מייל בתוך טקסט עברי: מבודד כטקסט משמאל-לימין, אחרת "6435786@gmail.com" מוצג "gmail.com@6435786"
+function _emailHtml(e) {
+  return e ? `<bdi dir="ltr">${_esc(e)}</bdi>` : '';
+}
+
+function _cleanText(v) {
+  if (v == null) return v;
+  return String(v).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\u00a0/g, ' ').trim();
+}
+
+function _normStr(v) {
+  if (v == null) return null;
+  const s = _cleanText(v);
+  return s || null;
+}
+
+// טלפון: ספרות בלבד, ו-0 בהתחלה שאקסל מוחק (נייד 5XXXXXXXX / קווי 2,3,4,8,9 + 7 ספרות).
+// "0" לבד / ריק = אין טלפון. ערך עם אותיות נשמר כמו שהוא (לא מנחשים).
+function _normPhone(v) {
+  if (v == null) return null;
+  const raw = String(v).trim();
+  if (!raw) return null;
+  const d = raw.replace(/[\s\-.()\u200e\u200f\u202a-\u202e]/g, '');
+  if (!/^\d+$/.test(d)) return raw;
+  if (/^0*$/.test(d)) return null;
+  if (/^5\d{8}$/.test(d)) return '0' + d;
+  if (/^[23489]\d{7}$/.test(d)) return '0' + d;
+  return d;
+}
+
+// אימות ת.ז ישראלית — ספרת ביקורת (אלגוריתם רשמי). מקבל 5–9 ספרות (ריפוד אפסים), רווחים/מקפים מתעלמים.
+function isValidIsraeliId(id) {
+  if (id == null) return false;
+  const s = String(id).replace(/[\s-]/g, '');
+  if (!/^\d{5,9}$/.test(s)) return false;
+  const padded = s.padStart(9, '0');
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    let n = parseInt(padded[i], 10) * ((i % 2) + 1);
+    if (n > 9) n -= 9;
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+// תאריך + שעה בעברית (dd.mm.yy hh:mm). relative: "היום"/"אתמול" במקום התאריך.
+function _fmtDateTime(ts, opts = {}) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  let datePart = d.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  if (opts.relative) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const dDay = new Date(d); dDay.setHours(0, 0, 0, 0);
+    const yDay = new Date(today); yDay.setDate(yDay.getDate() - 1);
+    if (dDay.getTime() === today.getTime()) datePart = 'היום';
+    else if (dDay.getTime() === yDay.getTime()) datePart = 'אתמול';
+  }
+  return datePart + ' ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+}
+const PREF_LABELS = { pref_1: 'העדפה 1', pref_2: 'העדפה 2', advance: 'מקדמת' };
+// ערך מהיומן בצורה קריאה: שם סמינר/מוסד במקום מזהה, כן/לא, תאריך
+function friendlyAuditValue(key, val) {
+  if (val == null || val === '') return '(ריק)';
+  if (key === 'seminar_id') {
+    const sem = (DATA.seminars || []).find(s => s.id === val);
+    return sem ? sem.name : (typeof val === 'string' && !/^\d+$/.test(val) ? val : `סמינר ${val}`);
+  }
+  if (key === 'source_school_id') {
+    const s = (DATA.source_schools || []).find(x => x.id === val);
+    return s ? s.name : `מוסד ${val}`;
+  }
+  if (key === 'preference_order') return PREF_LABELS[val] || val;
+  if (key === 'parent_letter_sent_at') return _fmtDateTime(val);
+  if (typeof val === 'boolean') return val ? '✓ כן' : '— לא';
+  return String(val);
+}
+
+// בחירת קובץ (callback). אם המשתמש ביטל — לא קורה כלום.
+function _pickFileSimple(accept, onFile) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = accept;
+  inp.onchange = () => { const f = inp.files[0]; if (f) onFile(f); };
+  inp.click();
+}
+// קריאת הגיליון הראשון של קובץ אקסל למערך שורות (כל שורה = מערך תאים)
+async function _readExcelRows(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+}
+// בחירת קובץ אקסל → שורות; שגיאת קריאה מוצגת כהודעה
+function _pickExcelRows(onRows) {
+  _pickFileSimple('.xlsx,.xls,.csv', async (file) => {
+    try { onRows(await _readExcelRows(file), file); }
+    catch (err) { console.error(err); toast('שגיאה בקריאת הקובץ: ' + (err.message || err), 'warn'); }
+  });
+}
+
+// הורדת קובץ אקסל: גיליון אחד, RTL, רוחב עמודות לפי התוכן
+function _downloadXlsx({ rows, headers, sheet, filename, minW = 10, maxW = 60, freezeHeader = false }) {
+  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+  ws['!views'] = [{ RTL: true }];
+  ws['!cols'] = headers.map(h => {
+    let maxLen = h.length;
+    rows.forEach(r => { const v = String(r[h] ?? ''); if (v.length > maxLen) maxLen = v.length; });
+    return { wch: Math.min(Math.max(maxLen + 4, minW), maxW) };
+  });
+  if (freezeHeader) ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, sheet.slice(0, 30));
+  XLSX.writeFile(wb, filename, { bookType: 'xlsx', cellStyles: true });
+}

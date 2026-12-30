@@ -86,12 +86,7 @@ async function uploadTemplateFile(templateId) {
   const { data: template, error } = await sb.from('form_templates').select('*').eq('id', templateId).single();
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
 
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  inp.onchange = async () => {
-    const file = inp.files[0];
-    if (!file) return;
+  _pickFileSimple('.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', async (file) => {
     if (!file.name.toLowerCase().endsWith('.docx')) {
       toast('יש להעלות קובץ .docx בלבד', 'warn');
       return;
@@ -120,8 +115,7 @@ async function uploadTemplateFile(templateId) {
 
     toast(`הועלה: ${file.name} ✓`);
     await renderManageLists();
-  };
-  inp.click();
+  });
 }
 
 async function downloadTemplateFile(templateId) {
@@ -1153,12 +1147,7 @@ async function _ec_renderParentsRecipients() {
   }
 
   // פורמט תאריך + שעה (לטולטיפ)
-  function _fmtSent(ts) {
-    if (!ts) return '';
-    const d = new Date(ts);
-    return d.toLocaleDateString('he-IL', { day:'2-digit', month:'2-digit', year:'2-digit' }) + ' ' +
-           d.toLocaleTimeString('he-IL', { hour:'2-digit', minute:'2-digit' });
-  }
+  function _fmtSent(ts) { return _fmtDateTime(ts); }
 
   function buildRows() {
     const _q = (EC_STATE._parentSearch || '').trim().toLowerCase();
@@ -2045,21 +2034,29 @@ function _ec_renderSeminarCcSection() {
 }
 
 // ====== CC picker (מאנשי קשר כלליים) ======
-async function _ec_openCcPicker() {
-  document.getElementById('ec_cc_picker_scrim')?.remove();
+// בוחר אנשי קשר ל-CC / BCC — אותו חלון, שונה רק היעד
+const _EC_PICKER = {
+  cc:  { stateKey: 'ccContacts',  title: '📇 בחירת אנשי קשר ל־CC', hi: '#dbeafe', hover: '#f0f9ff', render: () => _ec_renderCcChips() },
+  bcc: { stateKey: 'bccContacts', title: '📇 בחירת אנשי קשר ל־BCC <span style="font-weight:400; color:var(--muted); font-size:11px;">(עותק נסתר)</span>', hi: '#e2e8f0', hover: '#f1f5f9', render: () => _ec_renderBccChips() },
+};
+async function _ec_openCcPicker()  { return _ec_openContactPicker('cc'); }
+async function _ec_openBccPicker() { return _ec_openContactPicker('bcc'); }
+async function _ec_openContactPicker(kind) {
+  const P = _EC_PICKER[kind];
+  document.getElementById('ec_contact_picker_scrim')?.remove();
   const { data, error } = await sb.from('contacts').select('*').eq('is_active', true).order('name');
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
   const contacts = data || [];
 
   const scrim = document.createElement('div');
-  scrim.id = 'ec_cc_picker_scrim';
+  scrim.id = 'ec_contact_picker_scrim';
   scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:2600; display:flex; align-items:center; justify-content:center; padding:20px;';
   scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
 
   const pop = document.createElement('div');
   pop.style.cssText = 'background:white; border-radius:12px; box-shadow:0 12px 36px rgba(0,0,0,0.3); max-width:600px; width:100%; max-height:80vh; display:flex; flex-direction:column;';
 
-  const picked = new Set(EC_STATE.ccContacts.map(c => c.id));
+  const picked = new Set(EC_STATE[P.stateKey].map(c => c.id));
 
   function render(filter = '') {
     const f = filter.trim().toLowerCase();
@@ -2069,8 +2066,8 @@ async function _ec_openCcPicker() {
     });
     pop.innerHTML = `
       <div style="padding:14px 18px; border-bottom:1px solid var(--border);">
-        <div style="font-weight:700; color:var(--deep); font-size:15px; margin-bottom:8px;">📇 בחירת אנשי קשר ל־CC</div>
-        <input id="ec_cc_search" placeholder="חיפוש בשם, תפקיד, מייל..." value="${_esc(filter)}"
+        <div style="font-weight:700; color:var(--deep); font-size:15px; margin-bottom:8px;">${P.title}</div>
+        <input id="ec_contact_search" placeholder="חיפוש בשם, תפקיד, מייל..." value="${_esc(filter)}"
           style="width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;">
       </div>
       <div style="padding:8px 6px; overflow-y:auto; flex:1;">
@@ -2078,8 +2075,8 @@ async function _ec_openCcPicker() {
           visible.map(c => {
             const isPicked = picked.has(c.id);
             const display = `${c.title ? c.title + ' ' : ''}${c.name}${c.role ? ' — ' + c.role : ''}`;
-            return `<label style="display:flex; align-items:center; gap:10px; padding:8px 12px; cursor:pointer; border-radius:6px; ${isPicked ? 'background:#dbeafe;' : ''}"
-              onmouseover="if(!this.querySelector('input').checked) this.style.background='#f0f9ff';"
+            return `<label style="display:flex; align-items:center; gap:10px; padding:8px 12px; cursor:pointer; border-radius:6px; ${isPicked ? `background:${P.hi};` : ''}"
+              onmouseover="if(!this.querySelector('input').checked) this.style.background='${P.hover}';"
               onmouseout="if(!this.querySelector('input').checked) this.style.background='';">
               <input type="checkbox" ${isPicked ? 'checked' : ''} data-cid="${c.id}" ${!c.email ? 'disabled' : ''}>
               <div style="flex:1;">
@@ -2090,11 +2087,11 @@ async function _ec_openCcPicker() {
           }).join('')}
       </div>
       <div style="padding:10px 18px; border-top:1px solid var(--border); background:#f8fafc; display:flex; gap:8px;">
-        <button class="apply-big" id="ec_cc_apply" style="flex:1;">החל</button>
-        <button class="cancel-btn" onclick="document.getElementById('ec_cc_picker_scrim').remove();">ביטול</button>
+        <button class="apply-big" id="ec_contact_apply" style="flex:1;">החל</button>
+        <button class="cancel-btn" onclick="document.getElementById('ec_contact_picker_scrim').remove();">ביטול</button>
       </div>
     `;
-    document.getElementById('ec_cc_search').oninput = (e) => render(e.target.value);
+    document.getElementById('ec_contact_search').oninput = (e) => render(e.target.value);
     pop.querySelectorAll('input[data-cid]').forEach(cb => {
       cb.onchange = () => {
         const cid = parseInt(cb.dataset.cid, 10);
@@ -2102,10 +2099,10 @@ async function _ec_openCcPicker() {
         else picked.delete(cid);
       };
     });
-    document.getElementById('ec_cc_apply').onclick = () => {
-      EC_STATE.ccContacts = contacts.filter(c => picked.has(c.id) && c.email);
+    document.getElementById('ec_contact_apply').onclick = () => {
+      EC_STATE[P.stateKey] = contacts.filter(c => picked.has(c.id) && c.email);
       scrim.remove();
-      _ec_renderCcChips();
+      P.render();
     };
   }
   scrim.appendChild(pop);
@@ -2126,74 +2123,6 @@ function _ec_renderCcChips() {
   }).join('');
 }
 
-// === BCC picker — מקביל ל־CC picker, אבל מוסיף ל־EC_STATE.bccContacts ===
-async function _ec_openBccPicker() {
-  document.getElementById('ec_bcc_picker_scrim')?.remove();
-  const { data, error } = await sb.from('contacts').select('*').eq('is_active', true).order('name');
-  if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-  const contacts = data || [];
-
-  const scrim = document.createElement('div');
-  scrim.id = 'ec_bcc_picker_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:2600; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:12px; box-shadow:0 12px 36px rgba(0,0,0,0.3); max-width:600px; width:100%; max-height:80vh; display:flex; flex-direction:column;';
-
-  const picked = new Set(EC_STATE.bccContacts.map(c => c.id));
-
-  function render(filter = '') {
-    const f = filter.trim().toLowerCase();
-    const visible = contacts.filter(c => {
-      if (!f) return true;
-      return [c.title, c.name, c.role, c.email, c.notes].some(v => (v || '').toLowerCase().includes(f));
-    });
-    pop.innerHTML = `
-      <div style="padding:14px 18px; border-bottom:1px solid var(--border);">
-        <div style="font-weight:700; color:var(--deep); font-size:15px; margin-bottom:8px;">📇 בחירת אנשי קשר ל־BCC <span style="font-weight:400; color:var(--muted); font-size:11px;">(עותק נסתר)</span></div>
-        <input id="ec_bcc_search" placeholder="חיפוש בשם, תפקיד, מייל..." value="${_esc(filter)}"
-          style="width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;">
-      </div>
-      <div style="padding:8px 6px; overflow-y:auto; flex:1;">
-        ${visible.length === 0 ? `<div style="color:var(--muted); text-align:center; padding:20px;">אין אנשי קשר${contacts.length ? ' תואמים' : ''}.${contacts.length ? '' : ' הוסף ב"רשימות → אנשי קשר".'}</div>` :
-          visible.map(c => {
-            const isPicked = picked.has(c.id);
-            const display = `${c.title ? c.title + ' ' : ''}${c.name}${c.role ? ' — ' + c.role : ''}`;
-            return `<label style="display:flex; align-items:center; gap:10px; padding:8px 12px; cursor:pointer; border-radius:6px; ${isPicked ? 'background:#e2e8f0;' : ''}"
-              onmouseover="if(!this.querySelector('input').checked) this.style.background='#f1f5f9';"
-              onmouseout="if(!this.querySelector('input').checked) this.style.background='';">
-              <input type="checkbox" ${isPicked ? 'checked' : ''} data-cid="${c.id}" ${!c.email ? 'disabled' : ''}>
-              <div style="flex:1;">
-                <div style="font-weight:600; color:var(--deep);">${_esc(display)}</div>
-                <div style="font-size:11px; color:${c.email ? 'var(--accent)' : 'var(--bad)'};">${c.email ? _emailHtml(c.email) : '⛔ ללא מייל'}</div>
-              </div>
-            </label>`;
-          }).join('')}
-      </div>
-      <div style="padding:10px 18px; border-top:1px solid var(--border); background:#f8fafc; display:flex; gap:8px;">
-        <button class="apply-big" id="ec_bcc_apply" style="flex:1;">החל</button>
-        <button class="cancel-btn" onclick="document.getElementById('ec_bcc_picker_scrim').remove();">ביטול</button>
-      </div>
-    `;
-    document.getElementById('ec_bcc_search').oninput = (e) => render(e.target.value);
-    pop.querySelectorAll('input[data-cid]').forEach(cb => {
-      cb.onchange = () => {
-        const cid = parseInt(cb.dataset.cid, 10);
-        if (cb.checked) picked.add(cid);
-        else picked.delete(cid);
-      };
-    });
-    document.getElementById('ec_bcc_apply').onclick = () => {
-      EC_STATE.bccContacts = contacts.filter(c => picked.has(c.id) && c.email);
-      scrim.remove();
-      _ec_renderBccChips();
-    };
-  }
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
-  render();
-}
 
 function _ec_renderBccChips() {
   const el = document.getElementById('ec_bcc_chips');
@@ -2664,14 +2593,36 @@ async function _ec_mergePdfBytes(pdfs) {
   return { bytes, ok, fail };
 }
 
-async function _ec_actionPrint() {
-  const btn = document.getElementById('ec_print_btn');
+// מעטפת לפעולת כפתור ארוכה במצב הדפסה: נועל את הכפתור, מייצר את כל ה-PDFים, ומחזיר את הכפתור למצבו
+async function _ec_runPrintAction(btnId, fn) {
+  const btn = document.getElementById(btnId);
   if (!btn) return;
   btn.disabled = true;
   const label = btn.innerHTML;
   try {
     btn.textContent = '⏳ מייצר PDFים...';
     const pdfs = await _ec_generateAllPdfsForPrint((i, n) => { btn.textContent = `מייצר ${i}/${n}...`; });
+    await fn(pdfs, btn);
+  } catch (e) {
+    console.error(e);
+    toast('שגיאה: ' + e.message, 'warn');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
+}
+// הורדת קובץ שנוצר בזיכרון: מכתבים-<תבנית>-<זמן>.<סיומת>
+function _ec_downloadBlob(blob, ext) {
+  const ts = new Date().toISOString().substring(0, 19).replace(/[:T]/g, '-');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `מכתבים-${EC_STATE.template.slug}-${ts}.${ext}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function _ec_actionPrint() {
+  await _ec_runPrintAction('ec_print_btn', async (pdfs, btn) => {
     btn.textContent = 'ממזג...';
     const { bytes, ok, fail } = await _ec_mergePdfBytes(pdfs);
     const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -2686,52 +2637,21 @@ async function _ec_actionPrint() {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     EC_STATE._completed = true;
     toast(`✓ ${ok} מכתבים נשלחו להדפסה${fail ? ` (${fail} נכשלו)` : ''}`);
-  } catch (e) {
-    console.error(e);
-    toast('שגיאה: ' + e.message, 'warn');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
+  });
 }
 
 async function _ec_actionMergedPdf() {
-  const btn = document.getElementById('ec_print_merged_btn');
-  if (!btn) return;
-  btn.disabled = true;
-  const label = btn.innerHTML;
-  try {
-    btn.textContent = '⏳ מייצר PDFים...';
-    const pdfs = await _ec_generateAllPdfsForPrint((i, n) => { btn.textContent = `מייצר ${i}/${n}...`; });
+  await _ec_runPrintAction('ec_print_merged_btn', async (pdfs, btn) => {
     btn.textContent = 'ממזג...';
     const { bytes, ok, fail } = await _ec_mergePdfBytes(pdfs);
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const ts = new Date().toISOString().substring(0, 19).replace(/[:T]/g, '-');
-    const slug = EC_STATE.template.slug;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `מכתבים-${slug}-${ts}.pdf`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    _ec_downloadBlob(new Blob([bytes], { type: 'application/pdf' }), 'pdf');
     EC_STATE._completed = true;
     toast(`✓ הורד PDF מאוחד עם ${ok} מכתבים${fail ? ` (${fail} נכשלו)` : ''}`);
-  } catch (e) {
-    console.error(e);
-    toast('שגיאה: ' + e.message, 'warn');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
+  });
 }
 
 async function _ec_actionZip() {
-  const btn = document.getElementById('ec_print_zip_btn');
-  if (!btn) return;
-  btn.disabled = true;
-  const label = btn.innerHTML;
-  try {
-    btn.textContent = '⏳ מייצר PDFים...';
-    const pdfs = await _ec_generateAllPdfsForPrint((i, n) => { btn.textContent = `מייצר ${i}/${n}...`; });
+  await _ec_runPrintAction('ec_print_zip_btn', async (pdfs, btn) => {
     btn.textContent = 'בונה ZIP...';
     const zip = new JSZip();
     let ok = 0, fail = 0;
@@ -2742,23 +2662,10 @@ async function _ec_actionZip() {
       zip.file(fname, p.blob);
       ok++;
     }
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const ts = new Date().toISOString().substring(0, 19).replace(/[:T]/g, '-');
-    const slug = EC_STATE.template.slug;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `מכתבים-${slug}-${ts}.zip`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    _ec_downloadBlob(await zip.generateAsync({ type: 'blob' }), 'zip');
     EC_STATE._completed = true;
     toast(`✓ הורד ZIP עם ${ok} מכתבים${fail ? ` (${fail} נכשלו)` : ''}`);
-  } catch (e) {
-    console.error(e);
-    toast('שגיאה: ' + e.message, 'warn');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
+  });
 }
 
 // מדבקות: יוצר PDF להדפסה על יריעת FANTA STICK (A4, 3×8 = 24 מדבקות 70×35 מ"מ).

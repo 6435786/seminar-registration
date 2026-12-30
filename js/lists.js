@@ -362,30 +362,7 @@ async function exportListToExcel(table) {
   });
 
   const headers = cols.map(c => c.label);
-  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
-
-  // RTL — גם ברמת sheet וגם ברמת workbook
-  ws['!views'] = [{ RTL: true }];
-
-  // רוחב עמודות מותאם לתוכן
-  ws['!cols'] = cols.map((c) => {
-    let maxLen = c.label.length;
-    rows.forEach(r => {
-      const v = String(r[c.label] ?? '');
-      if (v.length > maxLen) maxLen = v.length;
-    });
-    // הוספת הפרש קטן ל־RTL + שפה עברית (כי התווים רחבים יותר)
-    return { wch: Math.min(Math.max(maxLen + 4, 10), 60) };
-  });
-
-  const wb = XLSX.utils.book_new();
-  // RTL ברמת ה־workbook (SheetJS זקוק לזה לפעמים)
-  wb.Workbook = { Views: [{ RTL: true }] };
-
-  XLSX.utils.book_append_sheet(wb, ws, tab.label.slice(0, 30));
-  const ts = _localDateStr();
-  // cellStyles כדי לוודא שה־!cols נשמרים בפלט
-  XLSX.writeFile(wb, `${tab.label}_${ts}.xlsx`, { bookType: 'xlsx', cellStyles: true });
+  _downloadXlsx({ rows, headers, sheet: tab.label, filename: `${tab.label}_${_localDateStr()}.xlsx` });
   toast(`יוצאו ${rows.length} פריטים ✓`);
 }
 
@@ -393,24 +370,8 @@ async function exportListToExcel(table) {
 // ייבוא מאקסל לרשימות
 // ============================================================
 function triggerImportList(table) {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = '.xlsx,.xls,.csv';
-  inp.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const arrayBuf = await file.arrayBuffer();
-      const wb = XLSX.read(arrayBuf, { type: 'array' });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-      // rows[0] = headers, rows[1..] = data. גם אם אין header — נזהה שורה ראשונה רלוונטית.
-      openImportDialog(table, rows, file.name);
-    } catch (err) {
-      toast('שגיאה בקריאת הקובץ: ' + err.message, 'warn');
-    }
-  };
-  inp.click();
+  // rows[0] = headers, rows[1..] = data. גם אם אין header — נזהה שורה ראשונה רלוונטית.
+  _pickExcelRows((rows, file) => openImportDialog(table, rows, file.name));
 }
 
 function openImportDialog(table, rows, filename) {
