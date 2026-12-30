@@ -2247,7 +2247,8 @@ function buildRows() {
     if (s.institution_code) schoolByCode[s.institution_code] = s;
   });
 
-  ROWS = DATA.girls.map(g => {
+  // בנות בארכיון (הועברו בייבוא) לא מוצגות בטבלה הראשית — נשמרות ב-DATA להיסטוריה
+  ROWS = DATA.girls.filter(g => !g.is_archived).map(g => {
     const regs = regByGirl[g.id] || [];
     const pref1 = regs.find(r => r.preference_order === 'pref_1') || {};
     const pref2 = regs.find(r => r.preference_order === 'pref_2') || {};
@@ -5405,9 +5406,11 @@ async function executeImport(table, records, mode) {
 
   try {
     if (mode === 'replace') {
-      if (!confirm(`⚠️ החלפה תמחק את כל הרשומות הקיימות (${tab.label}) ותציב רק את הקובץ.\nזה עלול לפגוע ברשומות הקיימות שמשתמשות בערכים.\n\nלהמשיך?`)) return;
-      // מחק את הקיים
-      const { data: existing } = await sb.from(table).select('id');
+      if (!confirm(`⚠️ החלפה תמחק את כל הרשומות הקיימות (${tab.label}${SEASONED_TABLES.has(table) ? ' — בעונה הנוכחית בלבד' : ''}) ותציב רק את הקובץ.\nזה עלול לפגוע ברשומות הקיימות שמשתמשות בערכים.\n\nלהמשיך?`)) return;
+      // מחק את הקיים — בטבלאות עונתיות (סמינרים/מוסדות) רק של העונה הנוכחית!
+      let exQ = sb.from(table).select('id');
+      if (SEASONED_TABLES.has(table)) exQ = exQ.eq('season_id', CURRENT_SEASON_ID);
+      const { data: existing } = await exQ;
       if (existing) {
         const ids = existing.map(x => x.id);
         if (ids.length) {
@@ -5418,8 +5421,10 @@ async function executeImport(table, records, mode) {
       }
     }
 
-    // שלוף את מה שקיים עכשיו (לבדיקת כפילויות)
-    const { data: currentItems } = await sb.from(table).select('*');
+    // שלוף את מה שקיים עכשיו (לבדיקת כפילויות) — בטבלאות עונתיות רק מהעונה הנוכחית
+    let curQ = sb.from(table).select('*');
+    if (SEASONED_TABLES.has(table)) curQ = curQ.eq('season_id', CURRENT_SEASON_ID);
+    const { data: currentItems } = await curQ;
     // התאמת כפילויות: מוסדות → לפי סמל מוסד בלבד (מזהה קנוני; מאפשר גם תיקון שמות בלי ליצור כפילויות).
     // שאר הישויות → שם+סמל כמקודם. רשומה ללא סמל → נפילה לשם.
     const CODE_KEYED_TABLES = new Set(['source_schools']);
@@ -5552,9 +5557,10 @@ async function downloadGirlsImportTemplate() {
       _fetchAllPaged(() => sb.from('girls')
         .select('national_id, first_name, family_name, sector, community, source_school_id, address_street, address_number, mother_name, mother_national_id, mother_phone, father_name, father_national_id, father_phone, email, notes')
         .eq('is_archived', false)
+        .eq('season_id', CURRENT_SEASON_ID)
         .order('family_name', { ascending: true })
         .order('first_name', { ascending: true })),
-      sb.from('source_schools').select('id, name')
+      sb.from('source_schools').select('id, name').eq('season_id', CURRENT_SEASON_ID)
     ]);
   } catch (err) {
     toast('שגיאה בטעינה: ' + (err.message || err), 'warn');
@@ -5715,7 +5721,7 @@ async function _processImportFile(rawRows, filename) {
   toast('טוען נתוני ולידציה...');
   const [affRes, schoolsRes] = await Promise.all([
     sb.from('list_affiliations').select('value').eq('is_active', true),
-    sb.from('source_schools').select('id, name')
+    sb.from('source_schools').select('id, name').eq('season_id', CURRENT_SEASON_ID)
   ]);
   if (affRes.error || schoolsRes.error) {
     toast('שגיאה בטעינת נתוני ולידציה', 'warn');
@@ -5901,8 +5907,8 @@ async function _proceedToDiff() {
   let dbGirls, schoolsRes;
   try {
     [dbGirls, schoolsRes] = await Promise.all([
-      _fetchAllPaged(() => sb.from('girls').select('*').eq('is_archived', false).order('id')),
-      sb.from('source_schools').select('id, name')
+      _fetchAllPaged(() => sb.from('girls').select('*').eq('is_archived', false).eq('season_id', CURRENT_SEASON_ID).order('id')),
+      sb.from('source_schools').select('id, name').eq('season_id', CURRENT_SEASON_ID)
     ]);
   } catch (err) {
     toast('שגיאה בטעינה: ' + (err.message || err), 'warn');
@@ -5916,6 +5922,7 @@ async function _proceedToDiff() {
   // 3. לארכיון: ב־DB ולא בקובץ
   const newRows = [];
   const changedRows = [];
+  const conflictRows = [];  // ת.ז זהה אבל שם שונה — המשתמש חייב להחליט
   const xlsxNids = new Set();
 
   for (const fileRow of s.parsedRows) {
@@ -5952,7 +5959,11 @@ async function _proceedToDiff() {
         });
       }
     }
-    if (diffs.length) {
+    // ת.ז זהה + שם פרטי/משפחה שונה → אולי לא אותה בת. לא מעדכנים בלי החלטה מפורשת.
+    const nameMismatch = !_normEq(dbRow.first_name, fileRow.first_name) || !_normEq(dbRow.family_name, fileRow.family_name);
+    if (nameMismatch) {
+      conflictRows.push({ dbRow, fileRow, diffs, decision: null });
+    } else if (diffs.length) {
       changedRows.push({ dbRow, fileRow, diffs, _selected: true });
     }
   }
@@ -5961,7 +5972,7 @@ async function _proceedToDiff() {
     .filter(g => !xlsxNids.has(g.national_id))
     .map(g => ({ dbRow: g, _selected: true }));
 
-  s.diff = { newRows, changedRows, archiveRows, dbTotal: dbGirls.length };
+  s.diff = { newRows, changedRows, conflictRows, archiveRows, dbTotal: dbGirls.length };
   _renderImportDiff();
 }
 
@@ -5986,6 +5997,7 @@ function _renderImportDiff() {
       ${thresholdWarnings.map(w => `<div style="font-size:13px; line-height:1.7;">${w}</div>`).join('')}
     </div>` : '';
 
+  const conflictHtml = _conflictSectionHtml(d.conflictRows || []);
   const newHtml = _sectionHtml('new', '➕ בנות חדשות', d.newRows, _renderNewRow);
   const changedHtml = _sectionHtml('changed', '✎ עודכנו', d.changedRows, _renderChangedRow);
   const archiveHtml = _sectionHtml('archive', '📦 לארכיון', d.archiveRows, _renderArchiveRow);
@@ -5994,12 +6006,14 @@ function _renderImportDiff() {
     <div style="border-top:2px solid #e2e8f0; padding-top:16px;">
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
         <h4 style="margin:0; color:var(--deep);">🔍 שלב 3 — סקירה לאישור</h4>
-        <span style="color:var(--muted); font-size:13px;">קובץ: ${s.filename}</span>
+        <span style="color:var(--muted); font-size:13px;">קובץ: ${_esc(s.filename)}</span>
         <span style="background:#dcfce7; color:#166534; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">➕ ${d.newRows.length} חדשות</span>
         <span style="background:#fef3c7; color:#92400e; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">✎ ${d.changedRows.length} עודכנו</span>
         <span style="background:#fee2e2; color:#b91c1c; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600;">📦 ${d.archiveRows.length} לארכיון</span>
+        ${(d.conflictRows || []).length ? `<span style="background:#fef08a; color:#713f12; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700;">⚠️ ${d.conflictRows.length} לבירור</span>` : ''}
       </div>
       ${thresholdHtml}
+      ${conflictHtml}
       ${newHtml}
       ${changedHtml}
       ${archiveHtml}
@@ -6032,6 +6046,48 @@ function _sectionHtml(key, title, rows, renderFn) {
       </div>
     </div>
   `;
+}
+
+// ---- ת.ז זהה, שם שונה — "האם זו אותה בת?" ----
+const CONFLICT_CHOICES = [
+  { v: 'file', label: 'אותה בת — השם בקובץ נכון', hint: 'מעדכן את השם ואת שאר השינויים' },
+  { v: 'db',   label: 'אותה בת — השם במערכת נכון', hint: 'משאיר את השם, מעדכן רק את שאר השינויים' },
+  { v: 'skip', label: 'לא אותה בת — דלג', hint: 'לא משנה כלום בבת הזו' },
+];
+function _conflictSectionHtml(rows) {
+  if (!rows.length) return '';
+  const open = rows.filter(r => !r.decision).length;
+  return `
+    <div style="background:#fefce8; border:2px solid #facc15; border-radius:8px; padding:10px 14px; margin-bottom:10px;">
+      <div style="font-weight:800; color:#713f12; margin-bottom:4px;">⚠️ ת.ז זהה, שם שונה — האם זו אותה בת? (${rows.length})</div>
+      <div style="font-size:12px; color:#854d0e; margin-bottom:8px;">לכל שורה צריך לבחור מה לעשות. אי אפשר לבצע את הייבוא לפני שכל השורות הוכרעו.${open ? ` <b>נשארו ${open} לבחירה.</b>` : ' ✓ הכל הוכרע.'}</div>
+      <div style="max-height:360px; overflow-y:auto; font-size:13px;">
+        ${rows.map((r, i) => _renderConflictRow(r, i)).join('')}
+      </div>
+    </div>`;
+}
+function _renderConflictRow(r, i) {
+  const g = r.dbRow, f = r.fileRow;
+  const otherDiffs = r.diffs.filter(d => d.field !== 'first_name' && d.field !== 'family_name');
+  const otherHtml = otherDiffs.length
+    ? `<div style="font-size:12px; color:var(--muted); margin-top:3px;">שינויים נוספים: ${otherDiffs.map(d => `${_esc(d.label)}: ${_esc(String(d.oldDisplay))} → ${_esc(String(d.newDisplay))}`).join(' · ')}</div>`
+    : '';
+  return `<div style="border-bottom:1px solid #fde68a; padding:8px 4px; ${r.decision ? '' : 'background:#fffbeb;'}">
+    <div><span style="color:var(--muted); font-size:12px;">ת.ז. ${_esc(g.national_id)}</span>
+      · במערכת: <b>${_esc(g.first_name || '')} ${_esc(g.family_name || '')}</b>
+      · בקובץ: <b style="color:#b45309;">${_esc(f.first_name || '')} ${_esc(f.family_name || '')}</b></div>
+    ${otherHtml}
+    <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:5px;">
+      ${CONFLICT_CHOICES.map(c => `<label style="cursor:pointer; font-size:12px;" title="${_esc(c.hint)}">
+        <input type="radio" name="conf_${i}" value="${c.v}" ${r.decision === c.v ? 'checked' : ''} onchange="_setConflictDecision(${i}, this.value)"> ${_esc(c.label)}
+      </label>`).join('')}
+    </div>
+  </div>`;
+}
+function _setConflictDecision(i, v) {
+  const rows = GIRLS_IMPORT_STATE.diff.conflictRows || [];
+  if (rows[i]) rows[i].decision = v;
+  _renderImportDiff();
 }
 
 function _renderNewRow(r, i, key) {
@@ -6093,8 +6149,10 @@ function _updateDiffSummary() {
   const cn = d.newRows.filter(r => r._selected).length;
   const cc = d.changedRows.filter(r => r._selected).length;
   const ca = d.archiveRows.filter(r => r._selected).length;
+  const conf = d.conflictRows || [];
+  const cOpen = conf.filter(r => !r.decision).length;
   const el = document.getElementById('diff_summary');
-  if (el) el.textContent = `נבחרו לביצוע: ${cn} חדשות · ${cc} עודכנו · ${ca} לארכיון`;
+  if (el) el.textContent = `נבחרו לביצוע: ${cn} חדשות · ${cc} עודכנו · ${ca} לארכיון` + (conf.length ? ` · ⚠️ ${conf.length - cOpen}/${conf.length} שורות לבירור הוכרעו` : '');
 }
 
 function _cancelImport() {
@@ -6109,8 +6167,24 @@ async function _executeImport() {
   const selNew     = d.newRows.filter(r => r._selected);
   const selChanged = d.changedRows.filter(r => r._selected);
   const selArchive = d.archiveRows.filter(r => r._selected);
+  const conflicts = d.conflictRows || [];
+  const undecided = conflicts.filter(r => !r.decision).length;
+  if (undecided) {
+    alert(`⚠️ נשארו ${undecided} שורות "ת.ז זהה, שם שונה" בלי החלטה.\nבחר לכל אחת מה לעשות (בראש המסך, ברקע צהוב) ואז בצע.`);
+    return;
+  }
+  // הכרעות → עדכונים: 'file' = כל השינויים, 'db' = בלי שינוי השם, 'skip' = כלום
+  const conflictUpdates = [];
+  conflicts.forEach(r => {
+    if (r.decision === 'skip') return;
+    const diffs = r.decision === 'db'
+      ? r.diffs.filter(x => x.field !== 'first_name' && x.field !== 'family_name')
+      : r.diffs;
+    if (diffs.length) conflictUpdates.push({ dbRow: r.dbRow, fileRow: r.fileRow, diffs });
+  });
+  const conflictSkipped = conflicts.filter(r => r.decision === 'skip').length;
 
-  if (!selNew.length && !selChanged.length && !selArchive.length) {
+  if (!selNew.length && !selChanged.length && !selArchive.length && !conflictUpdates.length) {
     toast('לא נבחר כלום לביצוע', 'warn');
     return;
   }
@@ -6118,7 +6192,8 @@ async function _executeImport() {
   const confirmMsg =
     `אתה עומד לבצע ייבוא:\n\n` +
     `➕ ${selNew.length} בנות חדשות\n` +
-    `✎ ${selChanged.length} עדכונים\n` +
+    `✎ ${selChanged.length + conflictUpdates.length} עדכונים${conflictUpdates.length ? ` (מתוכם ${conflictUpdates.length} מהשורות לבירור)` : ''}\n` +
+    (conflictSkipped ? `⏭ ${conflictSkipped} שורות לבירור — דולגו (לא אותה בת)\n` : '') +
     `📦 ${selArchive.length} העברות לארכיון\n\n` +
     `הפעולה מתבצעת כיחידה אחת — אם משהו נכשל, שום דבר לא ישתנה.\nלהמשיך?`;
   if (!confirm(confirmMsg)) return;
@@ -6133,7 +6208,7 @@ async function _executeImport() {
     }
     return o;
   });
-  const updatePayload = selChanged.map(r => {
+  const updatePayload = selChanged.concat(conflictUpdates).map(r => {
     const fields = {};
     r.diffs.forEach(diff => {
       const v = r.fileRow[diff.field];
@@ -6292,7 +6367,7 @@ async function saveListField(table, id, field, newValue, oldValue) {
   if (table === 'source_schools' && field === 'name') {
     const { data: item } = await sb.from(table).select('institution_code').eq('id', id).single();
     if (item && item.institution_code) {
-      await sb.from('siblings').update({ institution_name: newValue }).eq('institution_code', item.institution_code);
+      await sb.from('siblings').update({ institution_name: newValue }).eq('institution_code', item.institution_code).eq('season_id', CURRENT_SEASON_ID);
     }
   }
 
@@ -6397,9 +6472,9 @@ async function editListItem(table, id) {
     if (table === 'source_schools' && newName !== oldName && (newCode || null) === (oldCode || null)) {
       if (newCode) {
         const { count } = await sb.from('siblings').select('*', { count: 'exact', head: true })
-          .eq('institution_code', newCode);
+          .eq('institution_code', newCode).eq('season_id', CURRENT_SEASON_ID);
         if (count) {
-          await sb.from('siblings').update({ institution_name: newName }).eq('institution_code', newCode);
+          await sb.from('siblings').update({ institution_name: newName }).eq('institution_code', newCode).eq('season_id', CURRENT_SEASON_ID);
           toast(`עודכן שם המוסד + ${count} רשומות אחים ✓`);
         } else {
           toast('עודכן ✓');
@@ -13773,6 +13848,7 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     first_name: _normStr(r[2]),
     school_code: _normStr(r[4]),
     school_name: _normStr(r[5]),
+    city: _normStr(r[8]),            // ישוב מגורים — נשמר ב-girls.city (קודם נזרק)
     address_street: _normStr(r[9]),
     address_number: _normStr(r[10]),
     father_national_id: _normDigits(r[12]),
@@ -13864,6 +13940,7 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
       family_name: s.family_name || '—',
       first_name: s.first_name || '—',
       source_school_id: sid,
+      city: s.city || null,
       address_street: s.address_street,
       address_number: s.address_number,
       father_national_id: s.father_national_id,
