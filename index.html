@@ -2469,7 +2469,7 @@ function renderCell(col, r) {
   // עמודת מוסדות אחים — לחיץ, מציג טולטיפ
   if (col.siblings) {
     if (!r.sibling_count) return '<span style="color:var(--muted)">—</span>';
-    return `<span class="sib-cell" data-nid="${r.national_id}" title="לחץ לפרטי אחים">${_esc(v || '')} <span style="color:var(--muted); font-size:11px;">👥</span></span>`;
+    return `<span class="sib-cell" data-gid="${r.id}" title="לחץ לפרטי אחים">${_esc(v || '')} <span style="color:var(--muted); font-size:11px;">👥</span></span>`;
   }
   // תיבת סימון bool — ✓ אם true, — אם false. לחיצה בעריכה = toggle.
   if (col.edit && col.edit.type === 'bool') {
@@ -2522,10 +2522,10 @@ function render() {
   const visible = COLS.filter(c => c.visible);
   const canDel = canDeleteGirls();
   tbody.innerHTML = VIEW.map(r => `
-    <tr data-nid="${r.national_id}">
+    <tr data-gid="${r.id}" data-nid="${_esc(r.national_id)}">
       ${EDIT_MODE ? `<td class="row-check"><input type="checkbox" class="bulk-cb" data-gid="${r.id}" ${BULK_SELECTED.has(r.id) ? 'checked' : ''}></td>` : ''}
       ${visible.map(c => `<td class="${cellClass(c)}" data-key="${c.key}">${renderCell(c, r)}</td>`).join('')}
-      ${EDIT_MODE && canDel ? `<td class="row-del" title="מחק תלמידה" data-del="${r.national_id}">×</td>` : ''}
+      ${EDIT_MODE && canDel ? `<td class="row-del" title="מחק תלמידה" data-del="${r.id}">×</td>` : ''}
     </tr>
   `).join('');
 
@@ -2550,30 +2550,30 @@ function render() {
       if (td && td.classList.contains('row-check')) return;  // קליק על תיבת סימון
       if (td && td.classList.contains('row-del')) {
         e.stopPropagation();
-        deleteGirlFromRow(td.dataset.del);
+        deleteGirlFromRow(Number(td.dataset.del));
         return;
       }
       // תא של מוסדות אחים — פתיחת פופ־אפ אחים (גם בעריכה, גם בלא)
       const sibCell = e.target.closest('.sib-cell');
       if (sibCell) {
         e.stopPropagation();
-        openSiblingsPopup(sibCell.dataset.nid);
+        openSiblingsPopup(Number(sibCell.dataset.gid));
         return;
       }
       if (EDIT_MODE && td && td.classList.contains('editable')) {
         e.stopPropagation();
-        startEdit(td, tr.dataset.nid);
+        startEdit(td, Number(tr.dataset.gid));
         return;
       }
       // תא readonly גם במצב עריכה — פותח את המודל (כמו במצב כבוי)
-      openModal(tr.dataset.nid);
+      openModal(Number(tr.dataset.gid));
     });
   });
 }
 
 // פופ־אפ קטן לפרטי אחים של תלמידה
-function openSiblingsPopup(nid) {
-  const r = ROWS.find(x => x.national_id === nid);
+function openSiblingsPopup(gid) {
+  const r = ROWS.find(x => x.id === gid);
   if (!r) return;
   const sibs = r.siblings || [];
   // קבץ לפי מוסד (code), בתוך כל קבוצה שמות אחים
@@ -2977,9 +2977,9 @@ function resetAllFilters() {
 // עריכה inline
 // ============================================================
 
-let _editing = null; // {td, col, nid, row, originalValue}
+let _editing = null; // {td, col, gid, row, originalValue}
 
-async function startEdit(td, nid) {
+async function startEdit(td, gid) {
   if (_editing) {
     _finishCurrent(true);
   }
@@ -2993,7 +2993,7 @@ async function startEdit(td, nid) {
     return;
   }
 
-  const row = ROWS.find(r => r.national_id === nid);
+  const row = ROWS.find(r => r.id === gid);
   if (!row) return;
 
   // אזהרה ספציפית רק לת.ז. (קריטית — שובר קשרי רישום ואחים).
@@ -3011,8 +3011,8 @@ async function startEdit(td, nid) {
       await saveEdit(row, col, newVal);
       await auditLog(col.edit.table || 'girls', row.id, 'update',
         { [col.key]: currentVal }, { [col.key]: newVal });
-      await refreshRow(row.national_id);
-      const updated = ROWS.find(r => r.national_id === row.national_id) || row;
+      await refreshRow(row.id);
+      const updated = ROWS.find(r => r.id === row.id) || row;
       td.innerHTML = renderCell(col, updated);
       toast(newVal ? 'סומן ✓' : 'הסימון הוסר');
     } catch (e) {
@@ -3032,8 +3032,8 @@ async function startEdit(td, nid) {
       await saveEdit(row, col, newVal);
       await auditLog('placements', row.id, 'update',
         { [col.key]: currentVal }, { [col.key]: newVal });
-      await refreshRow(row.national_id);
-      const updated = ROWS.find(r => r.national_id === row.national_id) || row;
+      await refreshRow(row.id);
+      const updated = ROWS.find(r => r.id === row.id) || row;
       td.innerHTML = renderCell(col, updated);
       toast(newVal ? 'סומן: נשלח ✓' : 'הסימון הוסר');
     } catch (e) {
@@ -3071,7 +3071,7 @@ async function startEdit(td, nid) {
     control.value = originalValue;
   }
 
-  _editing = { td, col, nid, row, originalValue, control };
+  _editing = { td, col, gid, row, originalValue, control };
 
   td.classList.add('editing');
   td.innerHTML = '';
@@ -3143,8 +3143,8 @@ async function _finishCurrent(commit) {
       },
     });
 
-    await refreshRow(row.national_id);
-    const updated = ROWS.find(r => r.national_id === row.national_id) || row;
+    await refreshRow(row.id);
+    const updated = ROWS.find(r => r.id === row.id) || row;
     td.innerHTML = `<span class="save-indicator ok">✓</span>${renderCell(col, updated)}`;
     setTimeout(() => {
       if (td.parentElement) td.innerHTML = renderCell(col, updated);
@@ -3225,9 +3225,10 @@ async function saveEdit(row, col, newValue) {
   }
 }
 
-async function refreshRow(nid) {
+async function refreshRow(gid) {
   // שליפה מחודשת של נתוני התלמידה (פשוט — שולף הכל מחדש את הרישומים והשיבוץ שלה)
-  const row = ROWS.find(r => r.national_id === nid);
+  // gid = girls.id (מזהה פנימי — לא ת.ז, שעלולה להיות ריקה/כפולה/להשתנות בעריכה)
+  const row = ROWS.find(r => r.id === gid);
   if (!row) return;
   const [regsRes, plcsRes, girlRes] = await Promise.all([
     sb.from('registrations').select('*').eq('girl_id', row.id),
@@ -3271,8 +3272,8 @@ function toggleSection(key) {
   }
 }
 
-function openModal(nid) {
-  const r = ROWS.find(x => x.national_id === nid);
+function openModal(gid) {
+  const r = ROWS.find(x => x.id === gid);
   if (!r) return;
   CURRENT_MODAL = { row: r, pending: {}, isNew: false, editing: false };
   renderModalBody();
@@ -3837,8 +3838,8 @@ async function confirmDeleteGirl() {
   }
 }
 
-async function deleteGirlFromRow(nid) {
-  const r = ROWS.find(x => x.national_id === nid);
+async function deleteGirlFromRow(gid) {
+  const r = ROWS.find(x => x.id === gid);
   if (!r) return;
   if (!confirm(`⚠️ אתה עומד למחוק את ${r.family_name} ${r.first_name} לצמיתות.\nכל הרישומים, השיבוצים והאחים שלה יימחקו גם כן.\n\nהאם אתה בטוח?`)) return;
   try {
@@ -4250,7 +4251,7 @@ function renderKanban() {
         <h3><span>${_esc(label)}</span><span class="count">${items.length}</span></h3>
         <div class="cards">
           ${items.map(r => `
-            <div class="kanban-card" draggable="true" data-nid="${_esc(r.national_id)}">
+            <div class="kanban-card" draggable="true" data-gid="${r.id}">
               <div class="name">${_esc([r.family_name, r.first_name].filter(Boolean).join(' '))}</div>
               <div class="meta">${_esc(r.sector_bucket || '')} · ${_esc(r.source_school_name || '')}</div>
               ${r.placement_seminar ? `<div class="placement">📍 ${_esc(r.placement_seminar)}</div>` : ''}
@@ -4268,14 +4269,14 @@ function renderKanban() {
   let draggedNid = null;
   board.querySelectorAll('.kanban-card').forEach(card => {
     card.addEventListener('dragstart', (e) => {
-      draggedNid = card.dataset.nid;
+      draggedNid = Number(card.dataset.gid);
       card.classList.add('dragging');
       e.dataTransfer.effectAllowed = 'move';
     });
     card.addEventListener('dragend', () => card.classList.remove('dragging'));
     // לחיצה — פתח מודל
     card.addEventListener('click', () => {
-      const row = ROWS.find(r => r.national_id === card.dataset.nid);
+      const row = ROWS.find(r => r.id === Number(card.dataset.gid));
       if (row) openEditModal(row);
     });
   });
@@ -4287,7 +4288,7 @@ function renderKanban() {
       col.classList.remove('drag-over');
       if (!draggedNid) return;
       const newStatus = col.dataset.status === KANBAN_NO_STATUS ? null : col.dataset.status;
-      const row = ROWS.find(r => r.national_id === draggedNid);
+      const row = ROWS.find(r => r.id === draggedNid);
       const nid = draggedNid;
       draggedNid = null;
       if (!row) return;
@@ -4343,7 +4344,7 @@ async function updateGirlPlacementStatus(row, newStatus) {
 
 // פתיחת מודל מ־Kanban — משתמש ב־openModal הקיים
 function openEditModal(row) {
-  if (typeof openModal === 'function') return openModal(row.national_id);
+  if (typeof openModal === 'function') return openModal(row.id);
 }
 
 function renderDashboard() {
