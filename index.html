@@ -10444,7 +10444,9 @@ function appendExtraLetterPage(pdf, extraText, template, data, addLetterheadPage
 
   // לכבוד — תלוי תבנית
   drawRTL(pdf, 'לכבוד', RIGHT_X, y, { size: 12 });  y += 6;
-  if (template === 'parents') {
+  // גם "הורים - ללא פניה" הוא מכתב להורים (לא לסמינר)
+  const isParents = template === 'parents' || template === 'parents_no_inquiry';
+  if (isParents) {
     drawRTL(pdf, `הורי התלמידה ${data.girl_full_name || ''}`, RIGHT_X, y, { size: 12, bold: true });
     y += 9;
   } else {
@@ -10472,9 +10474,9 @@ function appendExtraLetterPage(pdf, extraText, template, data, addLetterheadPage
     y = 65;
   }
 
-  if (template === 'parents') {
-    // חתימה כמו במכתב להורים
-    const T = (id, fb) => tpl('parents', id, data, fb);
+  if (isParents) {
+    // חתימה כמו במכתב להורים (טקסטי החתימה של אותה תבנית)
+    const T = (id, fb) => tpl(template, id, data, fb);
     drawRTL(pdf, T('signature_open', 'בברכה,'),     RIGHT_X, y, { size: 12 });           y += 6;
     drawRTL(pdf, T('signer_name', 'יהודה קורנבליט'), RIGHT_X, y, { size: 12, bold: true }); y += 5;
     drawRTL(pdf, T('signer_role', 'מנהל אגף החינוך'), RIGHT_X, y, { size: 12 });           y += 5;
@@ -11285,7 +11287,7 @@ async function editUserName(email, span) {
   const newName = prompt('שם המשתמש:', current);
   if (newName === null) return;
   const trimmed = newName.trim() || null;
-  const { error } = await sb.from('user_profiles').update({ full_name: trimmed }).ilike('email', email);
+  const { error } = await sb.from('user_profiles').update({ full_name: trimmed }).eq('email', email);
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
   toast('עודכן ✓');
   openManageUsers();
