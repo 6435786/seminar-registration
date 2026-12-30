@@ -7649,7 +7649,7 @@ async function _ec_openHistory() {
           <div style="font-size:11px; color:var(--muted); min-width:120px;">${dtStr}</div>
           <div style="flex:1;">
             <div style="font-weight:600; color:var(--deep);">${_esc(tplLabel(b.template_slug))}</div>
-            <div style="font-size:11px; color:var(--muted);">נשלח ע"י ${_esc(b.sent_by_email || '—')}</div>
+            <div style="font-size:11px; color:var(--muted);">נשלח ע"י ${b.sent_by_email ? _emailHtml(b.sent_by_email) : '—'}</div>
           </div>
           <div style="background:var(--accent); color:white; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600;">${countLabel}</div>
           ${mock ? `<span style="background:#fde68a; color:#92400e; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:600;" title="לא נשלח בפועל — רק יוצא ZIP">MOCK</span>` : ''}
@@ -7676,10 +7676,10 @@ async function _ec_openHistory() {
                 const bccRaw  = testMode ? (md.real_bcc_list || md.real_bcc || null) : (md.bcc_list || md.bcc || null);
                 const bccList = Array.isArray(bccRaw) ? bccRaw : (bccRaw ? [bccRaw] : []);
                 const emails = [
-                  `<div><b>TO:</b> ${_esc(toEmail || '')}</div>`,
+                  `<div><b>TO:</b> ${_emailHtml(toEmail || '')}</div>`,
                   ...((ccList || []).filter(Boolean).map(c => `<div style="color:#0284c7;"><b>CC:</b> ${_esc(c)}</div>`)),
                   ...(bccList.filter(Boolean).map(bc => `<div style="color:#7c3aed;"><b>BCC:</b> ${_esc(bc)}</div>`)),
-                  testMode ? `<div style="color:#92400e; font-size:10px; margin-top:3px;">🧪 בדיקה — נשלח בפועל ל: ${_esc(r.recipient_email || '')}</div>` : '',
+                  testMode ? `<div style="color:#92400e; font-size:10px; margin-top:3px;">🧪 בדיקה — נשלח בפועל ל: ${_emailHtml(r.recipient_email || '')}</div>` : '',
                 ].filter(Boolean).join('');
                 return `
                   <tr>
@@ -7990,7 +7990,7 @@ async function _ec_renderParentsRecipients() {
       // עמודה אחרונה: במוד שליחה = מייל; במוד הדפסה = כתובת.
       const lastCell = _printMode
         ? `<td style="padding:4px 8px; font-size:12px; ${hasAddress ? '' : 'color:var(--bad);'}">${hasAddress ? _esc(addrText) : '⛔ ללא כתובת'}</td>`
-        : `<td style="padding:4px 8px; font-size:12px; ${hasEmail ? '' : 'color:var(--bad);'}">${hasEmail ? _esc(g.email) : '⛔ ללא מייל'}</td>`;
+        : `<td style="padding:4px 8px; font-size:12px; ${hasEmail ? '' : 'color:var(--bad);'}">${hasEmail ? _emailHtml(g.email) : '⛔ ללא מייל'}</td>`;
       return `
         <tr style="background:${bg};">
           <td style="padding:4px 8px; text-align:center; width:28px;">
@@ -8276,7 +8276,7 @@ async function _ec_renderSeminarRecipients() {
           <td style="padding:5px 8px;">${_esc(name)}</td>
           <td style="padding:5px 8px; text-align:center; color:var(--accent); font-weight:600;">${girls.length}</td>
           <td style="padding:5px 8px; font-size:12px; ${hasEmail ? '' : 'color:var(--bad);'}">
-            ${hasEmail ? _esc(sem.contact_email) : '⛔ אין מייל ראשי'}${ccCount ? ` <span style="color:var(--muted);">+${ccCount} CC</span>` : ''}
+            ${hasEmail ? _emailHtml(sem.contact_email) : '⛔ אין מייל ראשי'}${ccCount ? ` <span style="color:var(--muted);">+${ccCount} CC</span>` : ''}
           </td>
         </tr>
       `;
@@ -8490,7 +8490,7 @@ async function _ec_renderSchoolRecipients() {
           <td style="padding:5px 8px;">${_esc(_ec_schoolDispName(s))}</td>
           <td style="padding:5px 8px; text-align:center; color:var(--accent); font-weight:600;">${girls.length}</td>
           <td style="padding:5px 8px; font-size:12px; ${hasEmail ? '' : 'color:var(--bad);'}">
-            ${hasEmail ? _esc(s.contact_email) : '⛔ אין מייל מנהלת'}${ccCount ? ` <span style="color:var(--muted);">+${ccCount} CC</span>` : ''}
+            ${hasEmail ? _emailHtml(s.contact_email) : '⛔ אין מייל מנהלת'}${ccCount ? ` <span style="color:var(--muted);">+${ccCount} CC</span>` : ''}
           </td>
         </tr>
       `;
@@ -8651,7 +8651,7 @@ async function _ec_renderStep3(pop) {
         return `<div style="display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; padding:3px 0;">
           <span style="font-weight:700; color:var(--deep); font-size:14px;">🏛 ${_esc(_inst)}</span>
           <span style="color:#374151; font-size:13px;">👤 ${_contact ? _esc(_contact) : '<span style="color:#b45309;">ללא איש קשר אוטומטי</span>'}</span>
-          <span style="font-size:12px; ${_email ? 'color:#065f46;' : 'color:#b45309;'}">✉ ${_email ? _esc(_email) : 'אין מייל — הדפסה בלבד'}</span>
+          <span style="font-size:12px; ${_email ? 'color:#065f46;' : 'color:#b45309;'}">✉ ${_email ? _emailHtml(_email) : 'אין מייל — הדפסה בלבד'}</span>
         </div>`;
       }).join('')}
     </div>
@@ -8832,7 +8832,7 @@ function _ec_renderSeminarCcSection() {
           <label style="display:flex; align-items:center; gap:8px; padding:4px 0; cursor:pointer; font-size:13px;">
             <input type="checkbox" ${item.enabled !== false ? 'checked' : ''} data-sem-cc="${i}" style="width:16px; height:16px;">
             <span style="color:var(--deep); min-width:75px;">${_esc(item.label || 'CC')}:</span>
-            <span style="color:var(--accent); direction:ltr;">${_esc(item.email)}</span>
+            <span style="color:var(--accent);">${_emailHtml(item.email)}</span>
           </label>
         `;
       }).join('')}
@@ -8880,7 +8880,7 @@ async function _ec_openCcPicker() {
               <input type="checkbox" ${isPicked ? 'checked' : ''} data-cid="${c.id}" ${!c.email ? 'disabled' : ''}>
               <div style="flex:1;">
                 <div style="font-weight:600; color:var(--deep);">${_esc(display)}</div>
-                <div style="font-size:11px; color:${c.email ? 'var(--accent)' : 'var(--bad)'};">${c.email ? _esc(c.email) : '⛔ ללא מייל'}</div>
+                <div style="font-size:11px; color:${c.email ? 'var(--accent)' : 'var(--bad)'};">${c.email ? _emailHtml(c.email) : '⛔ ללא מייל'}</div>
               </div>
             </label>`;
           }).join('')}
@@ -8917,7 +8917,7 @@ function _ec_renderCcChips() {
     const lbl = `${c.title ? c.title + ' ' : ''}${c.name}`;
     return `<span style="display:inline-block; background:#dbeafe; border:1px solid #93c5fd; border-radius:999px; padding:2px 8px 2px 4px; margin:2px; font-size:11px;">
       <button onclick="EC_STATE.ccContacts = EC_STATE.ccContacts.filter(x => x.id !== ${c.id}); _ec_renderCcChips();" style="border:0; background:transparent; cursor:pointer; color:var(--bad); padding:0 4px;">×</button>
-      ${_esc(lbl)} <span style="color:var(--muted);">‹${_esc(c.email)}›</span>
+      ${_esc(lbl)} <span style="color:var(--muted);">‹${_emailHtml(c.email)}›</span>
     </span>`;
   }).join('');
 }
@@ -8962,7 +8962,7 @@ async function _ec_openBccPicker() {
               <input type="checkbox" ${isPicked ? 'checked' : ''} data-cid="${c.id}" ${!c.email ? 'disabled' : ''}>
               <div style="flex:1;">
                 <div style="font-weight:600; color:var(--deep);">${_esc(display)}</div>
-                <div style="font-size:11px; color:${c.email ? 'var(--accent)' : 'var(--bad)'};">${c.email ? _esc(c.email) : '⛔ ללא מייל'}</div>
+                <div style="font-size:11px; color:${c.email ? 'var(--accent)' : 'var(--bad)'};">${c.email ? _emailHtml(c.email) : '⛔ ללא מייל'}</div>
               </div>
             </label>`;
           }).join('')}
@@ -8999,7 +8999,7 @@ function _ec_renderBccChips() {
     const lbl = `${c.title ? c.title + ' ' : ''}${c.name}`;
     return `<span style="display:inline-block; background:#e2e8f0; border:1px solid #94a3b8; border-radius:999px; padding:2px 8px 2px 4px; margin:2px; font-size:11px;">
       <button onclick="EC_STATE.bccContacts = EC_STATE.bccContacts.filter(x => x.id !== ${c.id}); _ec_renderBccChips();" style="border:0; background:transparent; cursor:pointer; color:var(--bad); padding:0 4px;">×</button>
-      ${_esc(lbl)} <span style="color:var(--muted);">‹${_esc(c.email)}›</span>
+      ${_esc(lbl)} <span style="color:var(--muted);">‹${_emailHtml(c.email)}›</span>
     </span>`;
   }).join('');
 }
@@ -11431,7 +11431,7 @@ async function openManageUsers() {
         <tbody>
           ${pending.map(p => `
             <tr data-req-id="${p.id}">
-              <td><b>${_esc(p.email)}</b></td>
+              <td><b>${_emailHtml(p.email)}</b></td>
               <td>${p.full_name ? _esc(p.full_name) : '—'}</td>
               <td style="font-size:12px; color:#334155;">${p.notes ? _esc(p.notes) : '—'}</td>
               <td style="font-size:11px; color:var(--muted);">${fmt(p.requested_at)}</td>
@@ -11457,7 +11457,7 @@ async function openManageUsers() {
 
     return `
     <tr data-email="${_esc(u.email)}" class="${u.is_active ? '' : 'inactive'} ${isSuperAdminRow ? 'super-admin-row' : ''}">
-      <td>${_esc(u.email)}</td>
+      <td>${_emailHtml(u.email)}</td>
       <td>
         <span class="user-name-edit" onclick="editUserName(this.closest('tr').dataset.email, this)" style="cursor:pointer; padding:3px 8px; border-radius:4px;" title="לחץ לעריכה">
           ${u.full_name ? _esc(u.full_name) : '<span style="color:var(--muted)">— לחץ להוספת שם</span>'}
@@ -13931,6 +13931,11 @@ function _normDigits(v) {
 
 // ניקוי טקסט: מסיר תווים נסתרים (כיווניות / רוחב-אפס — מגיעים בהעתק-הדבק מוורד/וואטסאפ),
 // רווח קשיח → רווח רגיל, ורווחים בקצוות. תווים כאלה שוברים מיילים והשוואות (סמל מוסד וכו').
+// מייל בתוך טקסט עברי: מבודד כטקסט משמאל-לימין, אחרת "6435786@gmail.com" מוצג "gmail.com@6435786"
+function _emailHtml(e) {
+  return e ? `<bdi dir="ltr">${_esc(e)}</bdi>` : '';
+}
+
 function _cleanText(v) {
   if (v == null) return v;
   return String(v).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\u00a0/g, ' ').trim();
