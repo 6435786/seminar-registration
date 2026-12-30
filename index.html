@@ -3062,10 +3062,14 @@ async function startEdit(td, gid) {
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'source_school') {
     control = document.createElement('select');
-    const names = DATA.source_schools.filter(s => s.gender === 'בנות').map(s => s.name).sort((a,b)=>HE_CMP(a, b));
-    const opts = ['<option value=""></option>']
-      .concat(names.map(n => `<option value="${n}" ${n===originalValue?'selected':''}>${n}</option>`));
-    control.innerHTML = opts.join('');
+    // שתי קבוצות: יסודיים (מהמערכות) למעלה, שאר המוסדות למטה — כל אחת לפי א"ב
+    const { elem, rest } = _schoolGroups();
+    const elemNames = [...new Set(elem.map(s => s.name))];
+    const restNames = [...new Set(rest.map(s => s.name))].filter(n => !elemNames.includes(n));
+    const opt = n => `<option value="${_esc(n)}" ${n===originalValue?'selected':''}>${_esc(n)}</option>`;
+    control.innerHTML = '<option value=""></option>'
+      + `<optgroup label="יסודיים">${elemNames.map(opt).join('')}</optgroup>`
+      + (restNames.length ? `<optgroup label="שאר המוסדות">${restNames.map(opt).join('')}</optgroup>` : '');
   } else {
     control = document.createElement('input');
     control.type = 'text';
@@ -3159,11 +3163,24 @@ async function _finishCurrent(commit) {
   }
 }
 
+// מוסדות לבחירת "יסודי" של בת: יסודיים (נתון מהמערכות) לחוד ושאר המוסדות לחוד, כל קבוצה לפי א"ב.
+// הרשימה מלאה בכוונה — במקרה קיצון אפשר לבחור גם מוסד שאינו יסודי.
+function _schoolGroups() {
+  const byName = (a, b) => HE_CMP(a.name || '', b.name || '');
+  const all = DATA.source_schools || [];
+  return {
+    elem: all.filter(s => s.is_elementary).sort(byName),
+    rest: all.filter(s => !s.is_elementary).sort(byName),
+  };
+}
+
 async function saveEdit(row, col, newValue) {
   const e = col.edit;
   // עריכת "יסודי" — לוקח שם מוסד ומחליף source_school_id
   if (e.type === 'source_school') {
-    const school = DATA.source_schools.find(s => s.name === newValue);
+    // שם כפול? עדיפות למוסד יסודי
+    const school = DATA.source_schools.find(s => s.name === newValue && s.is_elementary)
+                || DATA.source_schools.find(s => s.name === newValue);
     const school_id = school ? school.id : null;
     const { data, error } = await sb.from('girls').update({ source_school_id: school_id }).eq('id', row.id).select();
     if (error) throw error;
@@ -3553,11 +3570,13 @@ function renderModalBody() {
         </select>`;
     }
     if (type === 'source_school') {
-      const schools = DATA.source_schools.filter(s => s.gender === 'בנות').sort((a,b)=>HE_CMP(a.name, b.name));
+      const { elem, rest } = _schoolGroups();
+      const opt = s => `<option value="${s.id}" ${s.id === value ? 'selected' : ''}>${_esc(s.name)}${s.institution_code?' ('+_esc(s.institution_code)+')':''}</option>`;
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
-          ${schools.map(s => `<option value="${s.id}" ${s.id === value ? 'selected' : ''}>${_esc(s.name)}${s.institution_code?' ('+_esc(s.institution_code)+')':''}</option>`).join('')}
+          <optgroup label="יסודיים">${elem.map(opt).join('')}</optgroup>
+          ${rest.length ? `<optgroup label="שאר המוסדות">${rest.map(opt).join('')}</optgroup>` : ''}
         </select>`;
     }
     if (type === 'textarea') {
