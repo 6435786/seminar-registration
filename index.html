@@ -1993,6 +1993,8 @@ function setEditMode(on) {
   if (typeof applyFilters === 'function') applyFilters();
 }
 
+// השוואה עברית — Collator אחד במקום ליצור חדש בכל השוואה
+const HE_CMP = new Intl.Collator('he').compare;
 let _toastTimer = null;
 function toast(msg, kind = '') {
   const el = document.getElementById('toast');
@@ -2588,7 +2590,7 @@ function openSiblingsPopup(nid) {
     };
     groups[key].siblings.push(s);
   });
-  const groupList = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const groupList = Object.values(groups).sort((a, b) => HE_CMP(a.name, b.name));
 
   document.getElementById('modal_body').innerHTML = `
     <div class="modal-header">
@@ -2746,7 +2748,7 @@ function applyFilters() {
   VIEW.sort((a,b) => {
     const av = (a[sortKey]||'').toString();
     const bv = (b[sortKey]||'').toString();
-    return av.localeCompare(bv, 'he') * sortDir;
+    return HE_CMP(av, bv) * sortDir;
   });
   render();
   updateStats(); // הסטטיסטיקה מתייחסת לעמודה הנבחרת
@@ -2754,12 +2756,12 @@ function applyFilters() {
 }
 
 const EMPTY_MARKER = '<ריקים>';
-function uniq(arr) { return [...new Set(arr.filter(x => x != null && x !== ''))].sort((a,b)=>String(a).localeCompare(String(b),'he')); }
+function uniq(arr) { return [...new Set(arr.filter(x => x != null && x !== ''))].sort((a,b)=>HE_CMP(String(a), String(b))); }
 // מוסיף <ריקים> בראש אם יש ערכים ריקים
 function uniqWithEmpty(arr) {
   const values = arr.map(x => (x == null || x === '') ? null : x);
   const hasEmpty = values.some(v => v === null);
-  const unique = [...new Set(values.filter(v => v !== null))].sort((a,b)=>String(a).localeCompare(String(b),'he'));
+  const unique = [...new Set(values.filter(v => v !== null))].sort((a,b)=>HE_CMP(String(a), String(b)));
   return hasEmpty ? [EMPTY_MARKER, ...unique] : unique;
 }
 
@@ -2771,7 +2773,7 @@ function uniqWithEmpty(arr) {
 //   'placement_seminar' — שיבוצים בפועל
 function getFilterOptions(field) {
   if (field === 'any_seminar') {
-    const names = [...new Set(DATA.seminars.map(s => s.name))].sort((a,b)=>a.localeCompare(b,'he'));
+    const names = [...new Set(DATA.seminars.map(s => s.name))].sort((a,b)=>HE_CMP(a, b));
     // <ריקים> אם יש תלמידות בלי אף רישום
     const anyEmpty = ROWS.some(r => !(r._regs || []).length);
     return anyEmpty ? [EMPTY_MARKER, ...names] : names;
@@ -3053,13 +3055,13 @@ async function startEdit(td, nid) {
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'seminar') {
     control = document.createElement('select');
-    const names = DATA.seminars.map(s => s.name).sort((a,b)=>a.localeCompare(b,'he'));
+    const names = DATA.seminars.map(s => s.name).sort((a,b)=>HE_CMP(a, b));
     const opts = ['<option value=""></option>']
       .concat(names.map(n => `<option value="${n}" ${n===originalValue?'selected':''}>${n}</option>`));
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'source_school') {
     control = document.createElement('select');
-    const names = DATA.source_schools.filter(s => s.gender === 'בנות').map(s => s.name).sort((a,b)=>a.localeCompare(b,'he'));
+    const names = DATA.source_schools.filter(s => s.gender === 'בנות').map(s => s.name).sort((a,b)=>HE_CMP(a, b));
     const opts = ['<option value=""></option>']
       .concat(names.map(n => `<option value="${n}" ${n===originalValue?'selected':''}>${n}</option>`));
     control.innerHTML = opts.join('');
@@ -3541,7 +3543,7 @@ function renderModalBody() {
         </select>`;
     }
     if (type === 'seminar') {
-      const names = DATA.seminars.map(s => s.name).sort((a,b)=>a.localeCompare(b,'he'));
+      const names = DATA.seminars.map(s => s.name).sort((a,b)=>HE_CMP(a, b));
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
@@ -3549,7 +3551,7 @@ function renderModalBody() {
         </select>`;
     }
     if (type === 'source_school') {
-      const schools = DATA.source_schools.filter(s => s.gender === 'בנות').sort((a,b)=>a.name.localeCompare(b.name,'he'));
+      const schools = DATA.source_schools.filter(s => s.gender === 'בנות').sort((a,b)=>HE_CMP(a.name, b.name));
       return `<label>${label}</label>
         <select data-field="${key}">
           <option value=""></option>
@@ -3857,8 +3859,8 @@ async function reloadData() {
     loadAll('siblings'), loadAll('seminars'), loadAll('source_schools'),
   ]);
   // מיון סמינרים ומוסדות לפי שם — שיופיעו תמיד בסדר א״ב בדרופדאונים
-  sems.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
-  schools.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
+  sems.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));
+  schools.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));
   DATA = { girls, registrations: regs, placements: plcs, siblings: sibs, seminars: sems, source_schools: schools };
   buildRows();
   updateStats();
@@ -4968,7 +4970,7 @@ async function renderManageLists() {
       if (va == null) return 1;
       if (vb == null) return -1;
       if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * activeSort.dir;
-      return String(va).localeCompare(String(vb), 'he') * activeSort.dir;
+      return HE_CMP(String(va), String(vb)) * activeSort.dir;
     });
   }
 
@@ -7628,7 +7630,7 @@ async function _ec_renderParentsRecipients() {
   matchingGirls.sort((a, b) => {
     const va = _sortVals(a), vb = _sortVals(b);
     for (let i = 0; i < va.length; i++) {
-      const r = String(va[i]).localeCompare(String(vb[i]), 'he');
+      const r = HE_CMP(String(va[i]), String(vb[i]));
       if (r !== 0) return _sort.dir * r;
     }
     return 0;
@@ -7988,7 +7990,7 @@ async function _ec_renderSeminarRecipients() {
     if (!bySeminar[semName]) bySeminar[semName] = [];
     bySeminar[semName].push(g);
   }
-  const seminarsWithGirls = Object.keys(bySeminar).sort((a, b) => a.localeCompare(b, 'he'));
+  const seminarsWithGirls = Object.keys(bySeminar).sort((a, b) => HE_CMP(a, b));
 
   const list = document.getElementById('ec_recip_list');
   if (!seminarsWithGirls.length) {
@@ -8203,7 +8205,7 @@ async function _ec_renderSchoolRecipients() {
     (byCode[code] = byCode[code] || []).push(g);
   }
   const codes = Object.keys(byCode).sort((a, b) =>
-    _ec_schoolDispName(elementaryByCode[a]).localeCompare(_ec_schoolDispName(elementaryByCode[b]), 'he'));
+    HE_CMP(_ec_schoolDispName(elementaryByCode[a]), _ec_schoolDispName(elementaryByCode[b])));
 
   const list = document.getElementById('ec_recip_list');
   if (!codes.length) {
@@ -9617,9 +9619,9 @@ function drawStudentsTable(pdf, girls, startY, opts = {}) {
   pdf.setFontSize(10.5);
   // מיון אלפבתי לפי שם משפחה ואז שם פרטי (עברית)
   const rows = [...(girls || [])].sort((a, b) => {
-    const f = (a.family_name || '').localeCompare(b.family_name || '', 'he');
+    const f = HE_CMP((a.family_name || ''), b.family_name || '');
     if (f !== 0) return f;
-    return (a.first_name || '').localeCompare(b.first_name || '', 'he');
+    return HE_CMP((a.first_name || ''), b.first_name || '');
   });
 
   if (rows.length === 0) {
@@ -10052,9 +10054,9 @@ function drawSchoolGirlsTable(pdf, girls, startY, opts = {}) {
   pdf.setFont('David', 'normal');
   pdf.setFontSize(10.5);
   const rows = [...(girls || [])].sort((a, b) => {
-    const f = (a.family_name || '').localeCompare(b.family_name || '', 'he');
+    const f = HE_CMP((a.family_name || ''), b.family_name || '');
     if (f !== 0) return f;
-    return (a.first_name || '').localeCompare(b.first_name || '', 'he');
+    return HE_CMP((a.first_name || ''), b.first_name || '');
   });
 
   if (rows.length === 0) {
@@ -10883,8 +10885,8 @@ async function main() {
       loadAll('seminars'),
       loadAll('source_schools'),
     ]);
-    sems.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
-    schools.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
+    sems.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));
+    schools.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));
     DATA = { girls, registrations: regs, placements: plcs, siblings: sibs, seminars: sems, source_schools: schools };
     buildRows();
     updateStats();
@@ -10901,7 +10903,12 @@ async function main() {
   }
 }
 
-document.getElementById('q').addEventListener('input', applyFilters);
+// debounce: לא לבנות את כל הטבלה מחדש בכל הקשה — רק אחרי הפסקה קצרה בהקלדה
+let _searchTimer = null;
+document.getElementById('q').addEventListener('input', () => {
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(applyFilters, 180);
+});
 document.getElementById('btn_reset').addEventListener('click', () => {
   document.getElementById('q').value = '';
   Object.values(FILTER_STATE).forEach(s => s.clear());
@@ -11590,9 +11597,9 @@ function doDashboardPrint(selection) {
 
 function buildPrintTitle() {
   const seminars = [...new Set(VIEW.map(r => r.placement_seminar).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'he'));
+    .sort((a, b) => HE_CMP(a, b));
   const statuses = [...new Set(VIEW.map(r => r.placement_status).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'he'));
+    .sort((a, b) => HE_CMP(a, b));
   const x = seminars.length ? seminars.join(', ') : '—';
   const y = statuses.length ? statuses.join(', ') : '—';
   const cell = document.getElementById('print_title_cell');
@@ -12396,7 +12403,7 @@ function _rep_openOrderPopover(idx) {
     const v = r[cat];
     if (v) valuesSet.add(v);
   });
-  const values = [...valuesSet].sort((a, b) => a.localeCompare(b, 'he'));
+  const values = [...valuesSet].sort((a, b) => HE_CMP(a, b));
 
   document.getElementById('rep_order_scrim')?.remove();
   const scrim = document.createElement('div');
@@ -12417,7 +12424,7 @@ function _rep_openOrderPopover(idx) {
       if (oa != null && ob != null) return oa - ob;
       if (oa != null) return -1;
       if (ob != null) return 1;
-      return a.localeCompare(b, 'he');
+      return HE_CMP(a, b);
     });
     return display.map(v => `
       <div style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid #f1f5f9;">
@@ -12621,12 +12628,12 @@ function _rep_sortRows(rows) {
       if (oa != null) return -1;
       if (ob != null) return 1;
       // שניהם ללא order → אלף-בית
-      return va.localeCompare(vb, 'he');
+      return HE_CMP(va, vb);
     }
     // tiebreak: שם מלא
     const na = `${a.family_name || ''} ${a.first_name || ''}`.trim();
     const nb = `${b.family_name || ''} ${b.first_name || ''}`.trim();
-    return na.localeCompare(nb, 'he');
+    return HE_CMP(na, nb);
   });
   return rows;
 }
@@ -12657,7 +12664,7 @@ function _rep_splitSections(rows) {
       if (oa != null) return -1;
       if (ob != null) return 1;
     }
-    return a.localeCompare(b, 'he');
+    return HE_CMP(a, b);
   });
   return keys.map(k => ({ title: k, rows: groups[k] }));
 }
@@ -12671,7 +12678,7 @@ function _rep_cellText(r, col) {
     const counts = {};
     names.forEach(n => { counts[n] = (counts[n] || 0) + 1; });
     return Object.entries(counts)
-      .sort((a, b) => a[0].localeCompare(b[0], 'he'))
+      .sort((a, b) => HE_CMP(a[0], b[0]))
       .map(([n, c]) => `${n} - ${c}`)
       .join('\n');
   }
