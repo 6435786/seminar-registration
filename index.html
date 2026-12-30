@@ -5227,6 +5227,9 @@ function openImportDialog(table, rows, filename) {
 
   const fieldOpts = tab.fields.map(f => `<option value="${f.key}">${f.label}</option>`).join('');
   const headerGuessRow = parsedNoHdr[0] || [];
+  // זיהוי אוטומטי: אם בשורה הראשונה יש תא ששווה לשם של שדה (כמו בקובץ שהייצוא שלנו יוצר) — זו שורת כותרות
+  const _fieldLabels = new Set(tab.fields.map(f => String(f.label).trim()));
+  const looksLikeHeader = headerGuessRow.some(c => _fieldLabels.has(String(c == null ? '' : c).trim()));
 
   // ברירת מחדל: עמודות מפה אחת לאחת לפי fields של הטאב
   const colCount = Math.max(...parsedNoHdr.map(r => r.length), tab.fields.length);
@@ -5245,7 +5248,7 @@ function openImportDialog(table, rows, filename) {
 
   const previewHtml = previewRows.map((r, ri) => {
     let tds = '';
-    for (let i = 0; i < colCount; i++) tds += `<td>${String(r[i] || '').slice(0, 40)}</td>`;
+    for (let i = 0; i < colCount; i++) tds += `<td>${_esc(String(r[i] || '').slice(0, 40))}</td>`;
     return `<tr>${tds}</tr>`;
   }).join('');
 
@@ -5253,7 +5256,7 @@ function openImportDialog(table, rows, filename) {
     <div class="modal-header">
       <div style="flex:1">
         <h2>📥 ייבוא ל"${tab.label}"</h2>
-        <div class="subtitle">קובץ: ${filename} · ${parsedNoHdr.length} שורות נמצאו</div>
+        <div class="subtitle">קובץ: ${_esc(filename)} · ${parsedNoHdr.length} שורות נמצאו</div>
       </div>
       <button class="close" onclick="renderManageLists()" title="חזרה">×</button>
     </div>
@@ -5264,7 +5267,7 @@ function openImportDialog(table, rows, filename) {
           התאם כל עמודה בקובץ לשדה ברשימה. "דלג" = התעלם מהעמודה. אפשר לסמן את שורת הכותרות לדילוג.
         </div>
         <label style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-          <input type="checkbox" id="imp_has_header"> השורה הראשונה היא כותרות (דלג עליה)
+          <input type="checkbox" id="imp_has_header" ${looksLikeHeader ? 'checked' : ''}> השורה הראשונה היא כותרות (דלג עליה)${looksLikeHeader ? ' <span style="color:var(--muted); font-size:12px;">— זוהה אוטומטית</span>' : ''}
         </label>
         <table style="width:100%; font-size: 13px;" id="imp_preview">
           <thead><tr>${mappingRow}</tr></thead>
@@ -5338,6 +5341,7 @@ function openImportDialog(table, rows, filename) {
 async function executeImport(table, records, mode) {
   const tab = LIST_TABS.find(t => t.table === table);
   let added = 0, updated = 0, skipped = 0, removed = 0;
+  const failed = [];  // שורות שנכשלו (עדכון/הוספה) — מדווחות בסוף
 
   try {
     if (mode === 'replace') {
@@ -5378,8 +5382,13 @@ async function executeImport(table, records, mode) {
           const upd = {};
           Object.keys(rec).forEach(k => { if (rec[k] != null) upd[k] = rec[k]; });
           if (Object.keys(upd).length) {
-            await sb.from(table).update(upd).eq('id', existing.id);
-            updated++;
+            const { error } = await sb.from(table).update(upd).eq('id', existing.id);
+            if (error) {
+              console.error(error);
+              failed.push(`${rec.name || rec.value || '?'} — ${error.message}`);
+            } else {
+              updated++;
+            }
           }
         } else {
           skipped++;
@@ -5394,14 +5403,18 @@ async function executeImport(table, records, mode) {
         const { error } = await sb.from(table).insert(ins);
         if (error) {
           console.error(error);
-          skipped++;
+          failed.push(`${rec.name || rec.value || '?'} — ${error.message}`);
         } else {
           added++;
         }
       }
     }
 
-    toast(`יובאו: +${added} נוסף · ${updated} עודכן · ${skipped} דולג${removed ? ' · ' + removed + ' נמחק' : ''}`);
+    toast(`יובאו: +${added} נוסף · ${updated} עודכן · ${skipped} דולג${removed ? ' · ' + removed + ' נמחק' : ''}${failed.length ? ' · ⚠️ ' + failed.length + ' נכשלו' : ''}`, failed.length ? 'warn' : '');
+    if (failed.length) {
+      // לא להבליע כשלים — המשתמש חייב לדעת מה לא נכנס
+      alert(`⚠️ ${failed.length} שורות לא נשמרו:\n\n` + failed.slice(0, 15).join('\n') + (failed.length > 15 ? `\n…ועוד ${failed.length - 15}` : '') + '\n\nשאר השורות נשמרו. אפשר לתקן את הקובץ ולייבא שוב במצב "הוסף ועדכן".');
+    }
     await loadLookupLists();
     await renderManageLists();
     await reloadData();
@@ -8111,6 +8124,7 @@ function _ec_syncSeminarRecipients() {
     // במוד שליחה — חובה מייל ראשי. במוד הדפסה — אין דרישת מייל.
     if (!printMode && !sem.contact_email) return;
     const girls = bySeminar[name].map(g => ({
+      id: g.id,  // נדרש ל-girl_ids ביומן השליחה (email_send_log)
       national_id: g.national_id, family_name: g.family_name, first_name: g.first_name,
       source_school: g.source_school_name || '',
     }));
@@ -12574,12 +12588,13 @@ async function _rep_deleteSelectedPreference() {
 // הפקת PDF — דוח לוועדה
 // ============================================================
 async function _rep_generate(action /* 'download' | 'print' */) {
+  // מחוץ ל-try: כדי שה-finally יחזיר את הטבלה למצבה גם אם הפקת הדוח נכשלה
+  let savedState = null;
   try {
     const closeBtn = document.querySelector('#rep_scrim .apply-big');
     if (closeBtn) { closeBtn.disabled = true; closeBtn.textContent = 'מייצר...'; }
 
     // החל את הבסיס אם נבחרה תצוגה שמורה (זמני — נחזיר state אחרי)
-    let savedState = null;
     if (REPORT_STATE.baseViewId !== null) {
       savedState = getCurrentFilterState();
       const view = getSavedViews().find(v => v.id === REPORT_STATE.baseViewId);
@@ -12588,6 +12603,11 @@ async function _rep_generate(action /* 'download' | 'print' */) {
 
     // בנה את הדאטה — VIEW הוא כבר אחרי פילטרים, נמיין מחדש לפי REPORT_STATE.sorts
     const rows = _rep_sortRows([...(VIEW || [])]);
+    if (!rows.length) {
+      alert('אין בנות בתצוגה שנבחרה — אין מה להכניס לדוח.\nבחר תצוגה אחרת או שנה את הסינון.');
+      if (closeBtn) { closeBtn.disabled = false; closeBtn.textContent = '📄 הורד PDF'; }
+      return;  // ה-finally יחזיר את הטבלה
+    }
 
     // חלק לסקציות
     const sections = _rep_splitSections(rows);
@@ -12596,7 +12616,7 @@ async function _rep_generate(action /* 'download' | 'print' */) {
     const pdf = await _rep_buildPDF(sections);
 
     // החזר state אם שונה
-    if (savedState) applyFilterState(savedState);
+    if (savedState) { applyFilterState(savedState); savedState = null; }
 
     if (action === 'download') {
       const ts = new Date().toISOString().slice(0, 10);
@@ -12612,6 +12632,9 @@ async function _rep_generate(action /* 'download' | 'print' */) {
     alert('שגיאה ביצירת הדוח: ' + (e.message || e));
     const closeBtn = document.querySelector('#rep_scrim .apply-big');
     if (closeBtn) { closeBtn.disabled = false; closeBtn.textContent = '📄 הורד PDF'; }
+  } finally {
+    // אם הדוח נכשל או נעצר באמצע — להחזיר את הטבלה הראשית לסינון שהיה לפני
+    if (savedState) applyFilterState(savedState);
   }
 }
 
