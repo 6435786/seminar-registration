@@ -1919,6 +1919,8 @@ async function loadLookupLists() {
       sb.from('list_affiliations').select('value,sort_order').eq('is_active', true).order('sort_order'),
       sb.from('list_institution_categories').select('value,sort_order').eq('is_active', true).order('sort_order'),
     ]);
+    const failed = [stats, resps, affs, insts].filter(r => r.error);
+    if (failed.length) toast('טעינת רשימות הערכים נכשלה חלקית — מוצגות ברירות המחדל', 'warn');
     if (stats.data) ENUM_STATUS      = stats.data.map(x => x.value);
     if (resps.data) ENUM_RESPONSE    = resps.data.map(x => x.value);
     if (affs.data)  ENUM_AFFILIATION = affs.data.map(x => x.value);
@@ -2844,6 +2846,12 @@ function applyFilters() {
 const EMPTY_MARKER = '<ריקים>';
 function uniq(arr) { return [...new Set(arr.filter(x => x != null && x !== ''))].sort((a,b)=>HE_CMP(String(a), String(b))); }
 // מוסיף <ריקים> בראש אם יש ערכים ריקים
+// תאריך היום לפי השעון המקומי (YYYY-MM-DD). toISOString נותן UTC, ובלילה זה אתמול.
+function _localDateStr(d = new Date()) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+
 function uniqWithEmpty(arr) {
   const values = arr.map(x => (x == null || x === '') ? null : x);
   const hasEmpty = values.some(v => v === null);
@@ -3380,6 +3388,8 @@ async function refreshRow(gid) {
     sb.from('placements').select('*').eq('girl_id', row.id),
     sb.from('girls').select('*').eq('id', row.id).single(),
   ]);
+  const err = regsRes.error || plcsRes.error || girlRes.error;
+  if (err) { console.warn('refreshRow:', err.message); toast('רענון השורה נכשל — הנתונים המוצגים עלולים להיות לא מעודכנים', 'warn'); return; }
   // עדכון ב־DATA
   DATA.registrations = DATA.registrations.filter(r => r.girl_id !== row.id).concat(regsRes.data || []);
   DATA.placements    = DATA.placements.filter(p => p.girl_id !== row.id).concat(plcsRes.data || []);
@@ -3881,7 +3891,7 @@ async function saveModal() {
 // ניקוי שדה של בת לפני שמירה: טלפון → _normPhone; טקסט (חוץ מהערה) → _cleanText
 function _cleanGirlField(k, v) {
   if (/_phone$/.test(k)) return _normPhone(v);
-  if (k === 'national_id') return _normNid(v);
+  if (k === 'national_id' || /_national_id$/.test(k)) return _normNid(v);
   if (typeof v === 'string' && k !== 'notes') return _cleanText(v) || null;
   return v;
 }
@@ -4904,14 +4914,6 @@ function renderDetailsPanel() {
 function _girlSeminarNames(r) {
   return [r.pref_1, r.pref_2, r.advance_seminar, r.placement_seminar].filter(Boolean);
 }
-function _girlSeminarCodes(r) {
-  const codes = new Set();
-  _girlSeminarNames(r).forEach(name => {
-    const sem = (DATA.seminars || []).find(s => s.name === name);
-    if (sem && sem.institution_code) codes.add(sem.institution_code);
-  });
-  return codes;
-}
 // מחזיר את הסט של שמות סמינרים שהוגדרו בפילטרים הקיימים (אם בכלל)
 function _activeSeminarFilterNames() {
   const names = new Set([
@@ -5388,7 +5390,7 @@ async function exportListToExcel(table) {
   wb.Workbook = { Views: [{ RTL: true }] };
 
   XLSX.utils.book_append_sheet(wb, ws, tab.label.slice(0, 30));
-  const ts = new Date().toISOString().slice(0, 10);
+  const ts = _localDateStr();
   // cellStyles כדי לוודא שה־!cols נשמרים בפלט
   XLSX.writeFile(wb, `${tab.label}_${ts}.xlsx`, { bookType: 'xlsx', cellStyles: true });
   toast(`יוצאו ${rows.length} פריטים ✓`);
@@ -5522,8 +5524,9 @@ function openImportDialog(table, rows, filename) {
       Object.entries(mapping).forEach(([col, field]) => {
         const v = row[parseInt(col)];
         if (_fieldType[field] === 'bool') {
-          // בוליאני: ריק = false; אחרת לפי טבלת ערכי-אמת
-          rec[field] = _TRUE_VALS.has(String(v == null ? '' : v).trim().toLowerCase());
+          // בוליאני: ריק = לא צוין (במיזוג לא דורס ערך קיים; בהוספה הופך ל־false); אחרת לפי טבלת ערכי-אמת
+          const sv = String(v == null ? '' : v).trim().toLowerCase();
+          rec[field] = sv === '' ? null : _TRUE_VALS.has(sv);
         } else {
           rec[field] = (v == null || v === '') ? null : (_cleanText(v) || null);
         }
@@ -5608,6 +5611,7 @@ async function executeImport(table, records, mode) {
       } else {
         // הוסף חדש (עם sort_order אוטומטי לרשימות)
         const ins = { ...rec };
+        Object.keys(ins).forEach(k => { if (_fieldType[k] === 'bool' && ins[k] == null) ins[k] = false; });
         if (!tab.isEntity && ins.sort_order == null) {
           ins.sort_order = (Object.keys(existingMap).length + added + 1) * 10;
         }
@@ -5766,7 +5770,7 @@ async function downloadGirlsImportTemplate() {
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, 'בנות');
-  const ts = new Date().toISOString().slice(0, 10);
+  const ts = _localDateStr();
   XLSX.writeFile(wb, `רשימת_בנות_${ts}.xlsx`, { bookType: 'xlsx', cellStyles: true });
 
   toast(`הורד ✓ — ${girls.length} בנות בקובץ`);
@@ -5782,7 +5786,7 @@ async function _fetchAllPaged(queryBuilder) {
   let all = [];
   let offset = 0;
   while (true) {
-    const q = queryBuilder().range(offset, offset + PAGE - 1);
+    const q = queryBuilder().order('id', { ascending: true }).range(offset, offset + PAGE - 1);
     const { data, error } = await q;
     if (error) throw error;
     if (!data || !data.length) break;
@@ -6355,7 +6359,7 @@ async function _executeImport() {
   if (!confirm(confirmMsg)) return;
 
   // בניית payload
-  const source = 'xlsx_import_' + new Date().toISOString().slice(0, 10);
+  const source = 'xlsx_import_' + _localDateStr();
   const newPayload = selNew.map(r => {
     const o = {};
     for (const col of GIRLS_IMPORT_COLS) {
@@ -6620,102 +6624,6 @@ async function deleteListRow(table, id) {
   await deleteListItemWithMove(table, id, tabDef.usedIn, item.value);
 }
 
-async function editListItem(table, id) {
-  const tabDef = LIST_TABS.find(t => t.table === table);
-  const isEntity = tabDef.isEntity;
-
-  if (isEntity) {
-    const { data: item } = await sb.from(table).select('*').eq('id', id).single();
-    if (!item) return;
-    const oldName = item.name;
-    const oldCode = item.institution_code || '';
-    const newName = prompt('שם:', oldName);
-    if (newName == null) return;
-    const newCode = prompt('סמל מוסד:', oldCode);
-    if (newCode == null) return;
-
-    // בדיקת כפילות לפי שם (לא כולל עצמה)
-    if (newName !== oldName) {
-      const { data: dup } = await sb.from(table).select('id,name').eq('name', newName).neq('id', id);
-      if (dup && dup.length) {
-        if (!confirm(`שם זה כבר קיים (${dup.length} רשומות אחרות). לאשר בכל זאת?`)) return;
-      }
-    }
-
-    const { error } = await sb.from(table).update({
-      name: newName, institution_code: newCode || null
-    }).eq('id', id);
-    if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-
-    // CASCADE: אם שם המוסד השתנה בלי שינוי קוד — עדכן גם ב־siblings
-    if (table === 'source_schools' && newName !== oldName && (newCode || null) === (oldCode || null)) {
-      if (newCode) {
-        const { count } = await sb.from('siblings').select('*', { count: 'exact', head: true })
-          .eq('institution_code', newCode).eq('season_id', CURRENT_SEASON_ID);
-        if (count) {
-          await sb.from('siblings').update({ institution_name: newName }).eq('institution_code', newCode).eq('season_id', CURRENT_SEASON_ID);
-          toast(`עודכן שם המוסד + ${count} רשומות אחים ✓`);
-        } else {
-          toast('עודכן ✓');
-        }
-      } else {
-        toast('עודכן ✓');
-      }
-    } else {
-      toast('עודכן ✓');
-    }
-    await loadLookupLists();
-    await renderManageLists();
-    await reloadData();
-    return;
-  }
-
-  // רשימות ערכים (קבוצות/סטטוסים/תשובות/שיוך)
-  const { data: item } = await sb.from(table).select('*').eq('id', id).single();
-  if (!item) return;
-  const oldValue = item.value;
-  const newValue = prompt('ערך:', oldValue);
-  if (newValue == null || newValue === oldValue) return;
-
-  // בדיקת כפילות
-  const { data: dup } = await sb.from(table).select('id').eq('value', newValue).neq('id', id);
-  let merge = false;
-  if (dup && dup.length) {
-    const choice = confirm(
-      `ערך "${newValue}" כבר קיים ברשימה.\n\n` +
-      `אם תאשר, המערכת תאחד — כל הרשומות שהשתמשו ב"${oldValue}" יועברו ל"${newValue}" ` +
-      `והפריט הנוכחי יימחק.\n\nלאחד?`
-    );
-    if (!choice) return;
-    merge = true;
-  }
-
-  // CASCADE: עדכן את הרשומות בטבלה הראשית
-  const usedIn = tabDef.usedIn;
-  if (usedIn) {
-    const { count } = await sb.from(usedIn.table).select('*', { count: 'exact', head: true })
-      .eq(usedIn.field, oldValue);
-    if (count) {
-      const { error: upErr } = await sb.from(usedIn.table).update({ [usedIn.field]: newValue })
-        .eq(usedIn.field, oldValue);
-      if (upErr) { toast('שגיאה בעדכון רשומות: ' + upErr.message, 'warn'); return; }
-    }
-  }
-
-  if (merge) {
-    // מחק את הפריט הנוכחי (הרשומות כבר הועברו ל־newValue הקיים)
-    await sb.from(table).delete().eq('id', id);
-    toast(`אוחד עם "${newValue}" ✓`);
-  } else {
-    const { error } = await sb.from(table).update({ value: newValue }).eq('id', id);
-    if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-    toast('עודכן ✓');
-  }
-
-  await loadLookupLists();
-  await renderManageLists();
-  await reloadData();
-}
 
 async function toggleListItemActive(table, id, wasActive) {
   const { error } = await sb.from(table).update({ is_active: !wasActive }).eq('id', id);
@@ -6749,29 +6657,6 @@ async function sortListAlpha(table) {
   toast('מוין א-ב ✓');
 }
 
-async function deleteListItem(table, id) {
-  // עבור sem/school — בדוק אם יש הפניות ל־id הזה ואסור למחוק
-  const isEntity = LIST_TABS.find(t => t.table === table).isEntity;
-  if (isEntity) {
-    const fkField = table === 'seminars' ? 'seminar_id' : 'source_school_id';
-    const fkTable = table === 'seminars' ? ['registrations', 'placements'] : ['girls'];
-    let totalUse = 0;
-    for (const ft of fkTable) {
-      const { count } = await sb.from(ft).select('*', { count: 'exact', head: true }).eq(fkField, id);
-      totalUse += count || 0;
-    }
-    if (totalUse > 0) {
-      alert(`לא ניתן למחוק — הפריט בשימוש ב־${totalUse} רשומות.\nהשתמש ב"השבת" כדי להסתיר מההצגה.`);
-      return;
-    }
-    if (!confirm('למחוק את הפריט?')) return;
-    const { error } = await sb.from(table).delete().eq('id', id);
-    if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-    toast('נמחק');
-    await loadLookupLists();
-    await renderManageLists();
-  }
-}
 
 async function deleteListItemWithMove(table, id, usedIn, value) {
   // ספור שימוש
@@ -12601,7 +12486,7 @@ function exportMainTableToExcel() {
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   const seasonName = (SEASONS.find(s => s.id === CURRENT_SEASON_ID) || {}).name || '';
-  const ts = new Date().toISOString().slice(0, 10);
+  const ts = _localDateStr();
   XLSX.utils.book_append_sheet(wb, ws, 'תלמידות');
   XLSX.writeFile(wb, `רישום סמינרים ${seasonName} ${ts}.xlsx`);
   toast(`יוצאו ${data.length} תלמידות ✓`);
@@ -12810,7 +12695,8 @@ function _rep_openOrderPopover(idx) {
   // אסוף ערכים אפשריים — רק מהבנות שמופיעות בפועל בתצוגה הנוכחית (VIEW),
   // לא מכל ה־DB. אם בבסיס שנבחר אין סטטוס "חיובי" — הוא לא יופיע בכלל.
   const valuesSet = new Set();
-  (VIEW || []).forEach(r => {
+  const srcRows = REPORT_STATE.baseViewId !== null ? (ROWS || []) : (VIEW || []);
+  srcRows.forEach(r => {
     const v = r[cat];
     if (v) valuesSet.add(v);
   });
@@ -12951,10 +12837,13 @@ function _rep_loadPreference(id) {
   const c = p.config || {};
   REPORT_STATE.baseViewId  = c.baseViewId ?? null;
   // תאימות אחורה: העדפות ישנות נשמרו עם 3 רמות מיון; נחתוך ל־2 הראשונות.
-  const incomingSorts = Array.isArray(c.sorts) ? c.sorts.slice(0, 2) : [];
+  const validCats = new Set(REPORT_SORT_CATEGORIES.map(x => x.value));
+  const incomingSorts = (Array.isArray(c.sorts) ? c.sorts.slice(0, 2) : [])
+    .map(x => (x && validCats.has(x.cat)) ? { cat: x.cat, order: (x.order && typeof x.order === 'object') ? x.order : {} } : { cat: '', order: {} });
   while (incomingSorts.length < 2) incomingSorts.push({ cat: '', order: {} });
   REPORT_STATE.sorts       = incomingSorts;
-  REPORT_STATE.separateBy  = c.separateBy || 'none';
+  REPORT_STATE.separateBy  = ['none', 'seminar', 'seminar_inline', 'sector'].includes(c.separateBy) ? c.separateBy : 'none';
+  if (c.baseViewId != null && !getSavedViews().some(v => v.id === c.baseViewId)) REPORT_STATE.baseViewId = null;
   REPORT_STATE.showChart   = !!c.showChart;
   REPORT_STATE.noteField   = !!c.noteField;
   REPORT_STATE._selectedPrefId = p.id;
@@ -13022,7 +12911,7 @@ async function _rep_generate(action /* 'download' | 'print' */) {
     if (savedState) { applyFilterState(savedState); savedState = null; }
 
     if (action === 'download') {
-      const ts = new Date().toISOString().slice(0, 10);
+      const ts = _localDateStr();
       pdf.save(`דוח-ועדה-${ts}.pdf`);
     } else {
       // הצג בכרטיסייה שנפתחה מראש — המשתמש לוחץ הדפס
@@ -14163,10 +14052,10 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     city: _normStr(r[8]),            // ישוב מגורים — נשמר ב-girls.city (קודם נזרק)
     address_street: _normStr(r[9]),
     address_number: _normStr(r[10]),
-    father_national_id: _normDigits(r[12]),
+    father_national_id: _normNid(r[12]),
     father_name: _normStr(r[13]),
     father_phone: _normPhone(r[14]),
-    mother_national_id: _normDigits(r[15]),
+    mother_national_id: _normNid(r[15]),
     mother_name: _normStr(r[16]),
     mother_phone: _normPhone(r[17]),
   })).filter(s => s.national_id && s.national_id.length >= 6);

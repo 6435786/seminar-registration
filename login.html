@@ -85,8 +85,8 @@
   const msgEl = document.getElementById('msg');
   const btnGoogle = document.getElementById('btn_google');
 
-  function showMsg(text, kind='info') {
-    msgEl.textContent = text;
+  function showMsg(text, kind='info', asHtml=false) {
+    if (asHtml) msgEl.innerHTML = text; else msgEl.textContent = text;
     msgEl.className = 'msg ' + kind;
   }
 
@@ -204,17 +204,15 @@
         provider: 'google',
         options: { redirectTo },
       });
-      console.log('OAuth result:', result);
       if (result.error) {
         showMsg('שגיאה: ' + result.error.message, 'error');
         btnGoogle.disabled = false;
       } else if (result.data && result.data.url) {
-        console.log('Redirecting to:', result.data.url);
         showMsg('מעביר לגוגל... אם לא קורה כלום אחרי 3 שניות — משהו חוסם', 'info');
         // חלק מהדפדפנים מחייבים מעבר ידני
         setTimeout(() => {
           if (document.location.href.indexOf('login.html') !== -1) {
-            showMsg('⚠️ לא הועברת לגוגל. בדוק אם יש חוסם פופ־אפים. לחץ כאן: <a href="' + result.data.url + '" target="_self">לעבור ידנית</a>', 'error');
+            showMsg('⚠️ לא הועברת לגוגל. בדוק אם יש חוסם פופ־אפים. לחץ כאן: <a href="' + String(result.data.url).replace(/"/g, '&quot;') + '" target="_self">לעבור ידנית</a>', 'error', true);
             btnGoogle.disabled = false;
           }
         }, 3000);
