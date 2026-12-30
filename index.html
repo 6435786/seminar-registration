@@ -1019,6 +1019,10 @@
   .mini-btn:disabled { opacity: 0.3; cursor: not-allowed; }
   .mini-btn.danger:hover { background: #fbe9e9; border-color: var(--bad); color: var(--bad); }
   tr.inactive { opacity: 0.55; }
+  tr.archived td { color: #78716c; background: #f5f5f4; }
+  tr.archive-sep td { background: #e7e5e4; color: #57534e; font-weight: 600; font-size: 12px; padding: 6px 10px; }
+  .archive-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .archive-toggle #archived_count { font-size: 11px; }
   tr.inactive td:nth-child(2) { text-decoration: line-through; }
   tr.super-admin-row { background: linear-gradient(to left, #fffbea, transparent 40%) !important; }
   tr.super-admin-row td:first-child { font-weight: 700; color: #92400e; }
@@ -1747,6 +1751,7 @@
     </div>
 
     <button class="ghost" id="btn_reset">איפוס</button>
+    <label class="archive-toggle" title="בנות שהוצאו בייבוא בנות. מוצגות בסוף הטבלה, לקריאה בלבד"><input type="checkbox" id="chk_show_archived"> הצג גם בנות בארכיון <span id="archived_count"></span></label>
     <button class="ghost" id="btn_cols">עמודות ▾</button>
     <div class="popover" id="col_picker"></div>
   </div>
@@ -1866,6 +1871,9 @@ function isViewingPastSeason() {
 }
 let ROWS = [];
 let VIEW = [];
+// בנות בארכיון — מחוץ ל-ROWS/VIEW (לא נספרות, לא בדוחות/מכתבים). מוצגות רק כשהמתג דולק.
+let ARCHIVED_ROWS = [];
+let SHOW_ARCHIVED = false;
 let sortKey = 'full_name', sortDir = 1;
 
 // ערכים סגורים (dropdowns) — טוענים דינמית מ־DB.
@@ -2247,8 +2255,8 @@ function buildRows() {
     if (s.institution_code) schoolByCode[s.institution_code] = s;
   });
 
-  // בנות בארכיון (הועברו בייבוא) לא מוצגות בטבלה הראשית — נשמרות ב-DATA להיסטוריה
-  ROWS = DATA.girls.filter(g => !g.is_archived).map(g => {
+  // בנות בארכיון (הועברו בייבוא) לא בטבלה הראשית — ב-ARCHIVED_ROWS, מוצגות רק דרך המתג
+  const _all = DATA.girls.map(g => {
     const regs = regByGirl[g.id] || [];
     const pref1 = regs.find(r => r.preference_order === 'pref_1') || {};
     const pref2 = regs.find(r => r.preference_order === 'pref_2') || {};
@@ -2304,6 +2312,21 @@ function buildRows() {
       _plc: plc,
     };
   });
+  ROWS = _all.filter(r => !r.is_archived);
+  ARCHIVED_ROWS = _all.filter(r => r.is_archived)
+    .sort((a, b) => HE_CMP(`${a.family_name || ''} ${a.first_name || ''}`, `${b.family_name || ''} ${b.first_name || ''}`));
+  const cnt = document.getElementById('archived_count');
+  if (cnt) cnt.textContent = `(${ARCHIVED_ROWS.length})`;
+}
+
+// בנות בארכיון שתואמות לחיפוש החופשי (שם / ת.ז / טלפון). שאר הסינונים לא חלים עליהן.
+function _archivedMatching() {
+  const q = (document.getElementById('q')?.value || '').trim().toLowerCase();
+  if (!q) return ARCHIVED_ROWS;
+  return ARCHIVED_ROWS.filter(r =>
+    [r.family_name, r.first_name, `${r.family_name || ''} ${r.first_name || ''}`, `${r.first_name || ''} ${r.family_name || ''}`,
+     r.national_id, r.mother_phone, r.father_phone]
+      .some(v => v && String(v).toLowerCase().includes(q)));
 }
 
 function badge(text, kind='neutral') {
@@ -2528,7 +2551,7 @@ function render() {
       ${visible.map(c => `<td class="${cellClass(c)}" data-key="${c.key}">${renderCell(c, r)}</td>`).join('')}
       ${EDIT_MODE && canDel ? `<td class="row-del" title="מחק תלמידה" data-del="${r.id}">×</td>` : ''}
     </tr>
-  `).join('');
+  `).join('') + _archivedRowsHtml(visible, canDel);
 
   // Click — תלוי במצב עריכה:
   // מצב עריכה דולק + תא editable → עריכה inline
@@ -2572,9 +2595,28 @@ function render() {
   });
 }
 
+// שורות בנות בארכיון בסוף הטבלה (כשהמתג דולק): אפורות, בלי סימון/מחיקה/עריכה — לחיצה פותחת כרטיס לקריאה
+function _archivedRowsHtml(visible, canDel) {
+  if (!SHOW_ARCHIVED) return '';
+  const arch = _archivedMatching();
+  const span = visible.length + (EDIT_MODE ? 1 : 0) + (EDIT_MODE && canDel ? 1 : 0);
+  const sep = `<tr class="archive-sep"><td colspan="${span}">📦 בארכיון: ${arch.length}${arch.length ? ' — לקריאה בלבד, לא נספרות בסיכומים ובדוחות' : ''}</td></tr>`;
+  return sep + arch.map(r => `
+    <tr class="archived" data-gid="${r.id}" title="בארכיון">
+      ${EDIT_MODE ? '<td class="row-check"></td>' : ''}
+      ${visible.map(c => `<td data-key="${c.key}">${renderCell(c, r)}</td>`).join('')}
+      ${EDIT_MODE && canDel ? '<td></td>' : ''}
+    </tr>`).join('');
+}
+
+// מציאת שורה לפי מזהה — כולל בנות בארכיון
+function _rowById(gid) {
+  return ROWS.find(x => x.id === gid) || ARCHIVED_ROWS.find(x => x.id === gid);
+}
+
 // פופ־אפ קטן לפרטי אחים של תלמידה
 function openSiblingsPopup(gid) {
-  const r = ROWS.find(x => x.id === gid);
+  const r = _rowById(gid);
   if (!r) return;
   const sibs = r.siblings || [];
   // קבץ לפי מוסד (code), בתוך כל קבוצה שמות אחים
@@ -3305,7 +3347,7 @@ function toggleSection(key) {
 }
 
 function openModal(gid) {
-  const r = ROWS.find(x => x.id === gid);
+  const r = _rowById(gid);
   if (!r) return;
   CURRENT_MODAL = { row: r, pending: {}, isNew: false, editing: false };
   renderModalBody();
@@ -3604,7 +3646,8 @@ function renderModalBody() {
   };
 
   const title = isNew ? '+ תלמידה חדשה' : `${_esc(r.family_name || '')} ${_esc(r.first_name || '')}`;
-  const subtitle = isNew ? 'מלא את הפרטים ולחץ "הוסף"' : `ת.ז ${_esc(r.national_id)} · ${_esc(r.sector_bucket || '')}`;
+  const subtitle = isNew ? 'מלא את הפרטים ולחץ "הוסף"' : `ת.ז ${_esc(r.national_id)} · ${_esc(r.sector_bucket || '')}`
+    + (r.is_archived ? ` · <b style="color:#92400e">📦 בארכיון${r.archived_at ? ' מ-' + _esc(new Date(r.archived_at).toLocaleDateString('he-IL')) : ''} — לקריאה בלבד</b>` : '');
 
   // רישומים — 3 סוגים
   const regFor = (order) => (r._regs || []).find(x => x.preference_order === order) || {};
@@ -3615,7 +3658,7 @@ function renderModalBody() {
   const plc = (r._plc && r._plc.girl_id) ? r._plc : {};
 
   // viewer לא רואה את ה־toggle בכלל
-  const editSwitch = (isNew || isViewer) ? '' : `
+  const editSwitch = (isNew || isViewer || r.is_archived) ? '' : `
     <label class="edit-switch ${editing ? 'on' : ''}">
       <input type="checkbox" ${editing ? 'checked' : ''} onchange="toggleModalEdit()">
       ✎ ערוך
@@ -11100,6 +11143,12 @@ document.getElementById('btn_reset').addEventListener('click', () => {
   document.querySelectorAll('.ms-wrap').forEach(w => w._updateBtn && w._updateBtn());
   renderHeader();
   applyFilters();
+});
+
+// מתג "הצג גם בנות בארכיון" — רק תצוגה; לא משנה ספירות/דוחות/מכתבים
+document.getElementById('chk_show_archived').addEventListener('change', (e) => {
+  SHOW_ARCHIVED = e.target.checked;
+  render();
 });
 
 // Column picker — נפתח ישר מתחת לכפתור
