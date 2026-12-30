@@ -7244,8 +7244,19 @@ const TEMPLATE_DEFAULT_CONTENT = {
     table_title:      'רשימת תלמידות לשיבוץ — {{seminar_name}}',
   } },
 };
-// ברירת מחדל ל-'parents_no_inquiry' זהה ל-parents (כך שכפתור '↻ אפס לברירת מחדל' עובד).
-TEMPLATE_DEFAULT_CONTENT.parents_no_inquiry = TEMPLATE_DEFAULT_CONTENT.parents;
+// ברירת מחדל ל-'parents_no_inquiry' — נוסח למשפחות שלא פנו לוועדה (שונה מ-parents: אין "במענה לפנייתכם").
+TEMPLATE_DEFAULT_CONTENT.parents_no_inquiry = { sections: {
+  ...TEMPLATE_DEFAULT_CONTENT.parents.sections,
+  subject:           'הנדון: שיבוץ בתכם לתיכון לשנה"ל {{school_year}}',
+  body:              'לאחר עיון בכלל ההיבטים ובהתבסס על מכלול השיקולים, הוחלט כי בתכם תחי\' תשובץ לתיכון לשנת הלימודים {{school_year}} בסמינר: {{seminar_full}}.',
+  registration_note: 'הקבלה לסמינר מותנית בעמידה בכללי הקבלה.',
+  clarification:     'הינכם מתבקשים לגשת למשרדי הסמינר להשלמת הרישום, ולא יאוחר מעד 14 יום מקבלת מכתב זה.\nככל שלא יושלם הרישום בפרק הזמן הנדרש על פי החוק, לא יישמר השיבוץ.',
+  copies_label:      'העתקים:',
+  copies_line1:      'הנהלת הסמינר',
+  copies_line2:      'ועדת הרבנים העירונית',
+  copies_line3:      'משרד החינוך - מחוז חרדי',
+  footer_appeal:     'ניתן להגיש ערעור להחלטה זו תוך 7 ימים מקבלת המכתב, דרך אתר העיריה, בקישור:\n https://www.betar-illit.muni.il/477 ',
+} };
 TEMPLATE_DEFAULT_CONTENT.source_school = { sections: {
   greeting:         'לכבוד',
   contact_name:     '{{contact_full}}',
@@ -7500,7 +7511,9 @@ async function sendGmailMessage({ from, to, cc, bcc, replyTo, subject, bodyText,
   try { result = await res.json(); } catch { result = {}; }
 
   if (!res.ok || result.error) {
-    throw new Error(result.error || `Edge Function ${res.status}`);
+    const err = new Error(result.error || `Edge Function ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   return result;  // { ok, message_id, thread_id, sent_by }
 }
@@ -7513,6 +7526,7 @@ async function sendGmailMessage({ from, to, cc, bcc, replyTo, subject, bodyText,
 // כשמתחברים ל־Gmail API — רק מחליפים את _ec_send.
 // ============================================================
 
+const EC_DEFAULT_BODY = 'שלום רב,\n\nמצ"ב מכתב שיבוץ. נא לעיין בקובץ המצורף.\n\nבברכה,\nאגף החינוך — עיריית ביתר עילית';
 const EC_STATE = {
   step: 1,                      // 1=template, 2=recipients, 3=compose+send  (או 3=פעולות הדפסה)
   mode: 'send',                 // 'send' = שליחה במיילים (ברירת מחדל). 'print' = הדפסת מכתבים. ה-toggle גלוי כעת ל-super_admin בלבד.
@@ -7552,7 +7566,8 @@ async function openEmailComposer() {
     statusFilters: ['ועדת רבנים'],
     _parentSemSet: null,       // Set של סמינרים מסומנים, null = יאותחל ל"הכל"
     _parentSel: null,          // בחירת בנות (Set של ids), null = יאותחל אוטומטית
-    subject: '', bodyText: '',
+    subject: '', bodyText: EC_DEFAULT_BODY,
+    _sending: false,
     cc:          lastCopiesDefaults.cc  || '',
     ccContacts:  Array.isArray(lastCopiesDefaults.ccContacts)  ? lastCopiesDefaults.ccContacts  : [],
     bcc:         lastCopiesDefaults.bcc || localStorage.getItem('ec_bcc_default') || '',
@@ -7566,6 +7581,8 @@ async function openEmailComposer() {
     testMode: localStorage.getItem('ec_test_mode') !== 'off',
     testEmail: localStorage.getItem('ec_test_email') || (CURRENT_USER && CURRENT_USER.email) || '',
   });
+  // תבניות נטענות מחדש בכל פתיחה — עריכה מטאב אחר / משתמש אחר נראית מיד
+  invalidateFormTemplateCache();
   await _ec_renderModal();
 }
 
@@ -7585,7 +7602,27 @@ function _ec_renderModal() {
   return _ec_renderStep();
 }
 
+// נעילת מסך המכתבים בזמן שליחה/ייצור: שכבה אטומה עם התקדמות — אי אפשר לשנות הגדרות או ללחוץ שוב
+function _ec_lock(on, text) {
+  const pop = document.getElementById('ec_pop');
+  if (!pop) return;
+  let ov = document.getElementById('ec_lock_overlay');
+  if (!on) { EC_STATE._sending = false; if (ov) ov.remove(); return; }
+  EC_STATE._sending = true;
+  if (!ov) {
+    pop.style.position = 'relative';
+    ov = document.createElement('div');
+    ov.id = 'ec_lock_overlay';
+    ov.style.cssText = 'position:absolute; inset:0; background:rgba(255,255,255,0.82); z-index:5; display:flex; align-items:center; justify-content:center; border-radius:14px; cursor:wait;';
+    ov.innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:18px 28px; font-size:15px; font-weight:600; color:var(--deep); box-shadow:0 6px 24px rgba(0,0,0,0.12);"><span id="ec_lock_text"></span><div style="font-size:12px; font-weight:400; color:var(--muted); margin-top:6px;">אל תסגור את החלון עד לסיום</div></div>';
+    pop.appendChild(ov);
+  }
+  const t = document.getElementById('ec_lock_text');
+  if (t) t.textContent = text || 'מעבד...';
+}
+
 function _ec_confirmClose() {
+  if (EC_STATE._sending) { toast('שליחה בתהליך — המתן לסיום', 'warn'); return; }
   // אם פעולה כבר הושלמה (הדפסה / הורדה / שליחה) — סוגרים בלי שאלה. אין מה לאבד.
   if (!EC_STATE._completed && EC_STATE.step > 1 && (EC_STATE.template || EC_STATE.recipients.length)) {
     if (!confirm('לסגור את החלון? הבחירות לא יישמרו.')) return;
@@ -7654,7 +7691,7 @@ async function _ec_openHistory() {
 
   // טען את הלוג + שמות התבניות (להצגה עברית במקום slug טכני)
   const [logRes, tplRes] = await Promise.all([
-    sb.from('email_send_log').select('*').order('exported_at', { ascending: false }).limit(1000),
+    sb.from('email_send_log').select('*').eq('season_id', CURRENT_SEASON_ID).order('exported_at', { ascending: false }).limit(1000),
     sb.from('form_templates').select('slug, name'),
   ]);
   const rows = logRes.data, error = logRes.error;
@@ -7772,6 +7809,7 @@ async function _ec_openHistory() {
 async function _ec_renderStep() {
   const pop = document.getElementById('ec_pop');
   if (!pop) return;
+  if (EC_STATE._sending) return;  // בזמן שליחה המסך קפוא
   // איפוס דגל ההשלמה בכל ניווט — אם המשתמש עשה תיקון בבחירות, מחזירים את האזהרה לסגירה.
   EC_STATE._completed = false;
   if (EC_STATE.step === 1) return _ec_renderStep1(pop);
@@ -7860,6 +7898,7 @@ async function _ec_pickTemplate(templateId) {
 
 // =============== Step 2: recipient picker ===============
 async function _ec_renderStep2(pop) {
+  EC_STATE._partialRetry = false;  // חזרה לבחירת נמענים = רשימה מלאה מחדש
   const t = EC_STATE.template;
   const kind = t.recipient_kind;
   // מוד "הדפסת מכתבים" נתמך להורים ולסמינר. נפתח ל-admin אחרי בדיקה חיה של super_admin (2026-06-03).
@@ -8180,6 +8219,7 @@ function _ec_syncParentRecipients() {
         seminar_name: seminarName,
         seminar_code: seminar ? seminar.institution_code : '',
         school_year: ((SEASONS.find(s => s.id === CURRENT_SEASON_ID) || {}).name) || 'תשפ"ז',
+        letter_date: EC_STATE.letterDate,
       },
     };
     // "שלח העתק לסמינר": לכל בת — העתק למיילי הסמינר שלה (ראשי+משרד+נוסף), כ-CC או BCC.
@@ -8730,6 +8770,7 @@ async function _ec_renderStep3(pop) {
         <div style="color:var(--muted); font-size:13px;">→ <b style="color:var(--accent);">${count}</b> נמענים</div>
         <button class="cancel-btn" onclick="EC_STATE.step=2; _ec_renderStep();" style="padding:3px 10px; font-size:11px; margin-right:auto;">↺ ערוך נמענים</button>
       </div>
+      ${EC_STATE._partialRetry ? `<div style="background:#fef3c7; border:1px solid #fcd34d; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; color:#92400e;">↩ רשימה מצומצמת: רק ${count} הנמענים שלא נשלח להם בסבב הקודם. "ערוך נמענים" מחזיר את הרשימה המלאה.</div>` : ''}
 
       ${_recipBox}
 
@@ -8755,7 +8796,7 @@ async function _ec_renderStep3(pop) {
 
       <div style="margin-bottom:12px;">
         <label style="display:block; font-size:13px; font-weight:600; color:var(--deep); margin-bottom:3px;">גוף המייל (קצר — המכתב המעוצב יישלח כקובץ מצורף)</label>
-        <textarea id="ec_body_text" rows="3" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px; resize:vertical;">${_esc(EC_STATE.bodyText || 'שלום רב,\n\nמצ"ב מכתב שיבוץ. נא לעיין בקובץ המצורף.\n\nבברכה,\nאגף החינוך — עיריית ביתר עילית')}</textarea>
+        <textarea id="ec_body_text" rows="3" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px; resize:vertical;">${_esc(EC_STATE.bodyText == null ? EC_DEFAULT_BODY : EC_STATE.bodyText)}</textarea>
       </div>
 
       ${_ec_renderSeminarCcSection()}
@@ -9105,121 +9146,123 @@ async function _ec_previewFirst() {
 
 // =============== Send (mock — generates ZIP + logs) ===============
 async function _ec_send() {
+  if (EC_STATE._sending) return;
   if (!EC_STATE.recipients.length) { toast('אין נמענים', 'warn'); return; }
+  if (!confirm(`📦 ZIP בלבד\n\nייווצר קובץ ZIP עם ${EC_STATE.recipients.length} מכתבים (PDF + טיוטת מייל לכל נמען) להורדה ולבדיקה.\nלא יישלח שום מייל.\n\nלהמשיך?`)) return;
 
-  // ולידציות
-  const missingEmail = EC_STATE.recipients.find(r => !r.email);
-  if (missingEmail) {
-    alert(`אחד הנמענים ללא מייל: ${missingEmail.display_name}\nהשליחה נחסמה. תקן ב"רשימות".`);
-    return;
-  }
-  if (!EC_STATE.subject.trim()) { toast('נושא חובה', 'warn'); return; }
+  // צילום מצב ברגע הלחיצה — שינויים במסך באמצע לא משפיעים
+  const S = _ec_snapshot();
+  const btn = document.getElementById('ec_zip_btn');
+  if (btn) btn.disabled = true;
+  _ec_lock(true, 'מייצר PDFים...');
+  invalidateFormTemplateCache();
 
-  // ולידציה למצב בדיקה
-  if (EC_STATE.testMode) {
-    const te = (EC_STATE.testEmail || '').trim();
-    if (!te || !te.includes('@')) {
-      alert('🧪 במצב בדיקה — חובה למלא כתובת בדיקה תקינה.');
-      return;
-    }
-    if (!confirm(`🧪 מצב בדיקה\n\nכל המיילים ישלחו לכתובת: ${te}\n(${EC_STATE.recipients.length} מיילים — כל אחד עם ה־PDF המלא, כאילו לנמען האמיתי, אבל TO/CC/BCC יופנו לבדיקה)\n\nלהמשיך?`)) return;
-  } else {
-    // שליחה אמיתית — דרישה כפולה לאישור
-    const emails = EC_STATE.recipients.map(r => `• ${r.display_name} → ${r.email}`).join('\n');
-    if (!confirm(`🔴 שליחה אמיתית — אתה עומד לשלוח ל־${EC_STATE.recipients.length} נמענים אמיתיים:\n\n${emails.substring(0, 500)}${emails.length > 500 ? '\n...' : ''}\n\nלהמשיך?`)) return;
-    if (!confirm(`⚠️ אישור אחרון!\n\nזה לא ניתן לביטול. ${EC_STATE.recipients.length} מכתבים יעופו לכתובות האמיתיות.\n\nבטוח?`)) return;
-  }
-
-  const btn = document.getElementById('ec_send_btn');
-  btn.disabled = true;
-  btn.textContent = 'מייצר PDFים...';
-
-  const slug = EC_STATE.template.slug;
+  const slug = S.template.slug;
   const zip = new JSZip();
   const folder = zip.folder('מיילים');
+  const usedNames = new Set();
   const batchId = (crypto.randomUUID ? crypto.randomUUID() : ('batch_' + Date.now()));
   const logRows = [];
 
   let ok = 0, fail = 0;
-  for (let i = 0; i < EC_STATE.recipients.length; i++) {
-    const r = EC_STATE.recipients[i];
-    btn.textContent = `מייצר ${i+1}/${EC_STATE.recipients.length}...`;
-    try {
-      const pdfBlob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, short_note: EC_STATE.shortNote, extra_letter: EC_STATE.extraLetter });
-      const fname = _ec_recipientFilename(r, 'pdf');
-      folder.file(fname, pdfBlob);
-      // עטוף ב־.eml פשוט (לעתיד — לפי אסטרטגיית גרירה ל־Drafts)
-      const emlContent = _ec_buildEml(r, pdfBlob, fname);
-      folder.file(_ec_recipientFilename(r, 'eml'), emlContent);
-      const realCcList = _ec_collectAllCcEmails(r.cc_emails);
-      const realToEmail = r.email;
-      // BCC רב־כתובות: שדה טקסט + bccContacts + סמינר של הבת (אם נבחר "העתק לסמינר" כ-BCC)
-      const realBccList = _ec_collectAllBccEmails(r.bcc_emails);
-      // במצב בדיקה — מחליפים את הכל לכתובת הבדיקה
-      const effectiveTo  = EC_STATE.testMode ? EC_STATE.testEmail : realToEmail;
-      const effectiveCc  = EC_STATE.testMode ? [] : realCcList;
-      const effectiveBcc = EC_STATE.testMode ? [] : realBccList;
-      logRows.push({
-        batch_id: batchId,
-        template_id: EC_STATE.template.id,
-        template_slug: slug,
-        recipient_email: effectiveTo,
-        recipient_name: (EC_STATE.testMode ? '🧪 ' : '') + r.display_name,
-        recipient_kind: r.kind,
-        recipient_ref_id: r.ref_id,
-        subject: (EC_STATE.testMode ? '[בדיקה] ' : '') + EC_STATE.subject,
-        body_preview: (EC_STATE.bodyText || '').substring(0, 300),
-        season_id: CURRENT_SEASON_ID,
-        girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
-        status_filters: EC_STATE.statusFilters,
-        letter_date: (EC_STATE.letterDate || new Date().toISOString()).substring(0, 10),
-        sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
-        sent_by_email: CURRENT_USER && CURRENT_USER.email,
-        metadata: {
-          mock: true,
-          test_mode: EC_STATE.testMode,
-          cc: effectiveCc,
-          bcc: effectiveBcc,
-          real_recipient_email: EC_STATE.testMode ? realToEmail : undefined,
-          real_cc: EC_STATE.testMode ? realCcList : undefined,
-          real_bcc: EC_STATE.testMode ? realBccList : undefined,
-          // תוספות חד־פעמיות — נשמרות לתיעוד
-          short_note: EC_STATE.shortNote || undefined,
-          extra_letter: EC_STATE.extraLetter || undefined,
-        },
-      });
-      ok++;
-    } catch (e) {
-      console.error('PDF gen failed for', r, e);
-      fail++;
+  try {
+    for (let i = 0; i < S.recipients.length; i++) {
+      const r = S.recipients[i];
+      _ec_lock(true, `מייצר ${i+1}/${S.recipients.length}...`);
+      try {
+        const pdfBlob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, letter_date: S.letterDate, short_note: S.shortNote, extra_letter: S.extraLetter });
+        const fname = _ec_uniqueZipName(usedNames, _ec_recipientFilename(r, 'pdf'));
+        folder.file(fname, pdfBlob);
+        // עטוף ב־.eml פשוט (לעתיד — לפי אסטרטגיית גרירה ל־Drafts)
+        const emlContent = _ec_buildEml(r, pdfBlob, fname);
+        folder.file(_ec_uniqueZipName(usedNames, _ec_recipientFilename(r, 'eml')), emlContent);
+        logRows.push({
+          batch_id: batchId,
+          template_id: S.template.id,
+          template_slug: slug,
+          recipient_email: r.email || null,
+          recipient_name: '📦 ' + r.display_name,
+          recipient_kind: r.kind,
+          recipient_ref_id: r.ref_id,
+          subject: S.subject,
+          body_preview: (S.bodyText || '').substring(0, 300),
+          season_id: CURRENT_SEASON_ID,
+          girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
+          status_filters: S.statusFilters,
+          letter_date: (S.letterDate || new Date().toISOString()).substring(0, 10),
+          sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
+          sent_by_email: CURRENT_USER && CURRENT_USER.email,
+          metadata: {
+            mock: true, zip_only: true,
+            cc: _ec_collectAllCcEmails(r.cc_emails),
+            bcc: _ec_collectAllBccEmails(r.bcc_emails),
+            short_note: S.shortNote || undefined,
+            extra_letter: S.extraLetter || undefined,
+          },
+        });
+        ok++;
+      } catch (e) {
+        console.error('PDF gen failed for', r, e);
+        fail++;
+      }
     }
-  }
 
-  btn.textContent = 'שומר ZIP...';
-  const blob = await zip.generateAsync({ type: 'blob' });
-  const ts = new Date().toISOString().substring(0, 19).replace(/[:T]/g, '-');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `מיילים-${slug}-${ts}.zip`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    if (ok > 0) {
+      _ec_lock(true, 'שומר ZIP...');
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const ts = new Date().toISOString().substring(0, 19).replace(/[:T]/g, '-');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `מיילים-${slug}-${ts}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 
-  // רישום בלוג
-  btn.textContent = 'רושם בהיסטוריה...';
-  if (logRows.length) {
-    const { error } = await sb.from('email_send_log').insert(logRows);
-    if (error) console.warn('email_send_log insert failed:', error.message);
+      // רישום בלוג (מסומן zip_only — לא שליחה)
+      _ec_lock(true, 'רושם בהיסטוריה...');
+      const { error } = await sb.from('email_send_log').insert(logRows);
+      if (error) console.warn('email_send_log insert failed:', error.message);
+    }
+  } finally {
+    _ec_lock(false);
+    if (btn) btn.disabled = false;
   }
 
   // שמירת ברירות מחדל לעותקים — לפתיחה הבאה
   _ec_saveCopiesDefaults();
 
-  toast(`✓ נוצרו ${ok} מיילים${fail ? ` (${fail} נכשלו)` : ''}`);
-  document.getElementById('ec_scrim')?.remove();
+  if (ok === 0) { alert(`לא נוצר אף מכתב (${fail} נכשלו). בדוק את הקונסול (F12) לפרטים.`); return; }
+  toast(`✓ נוצרו ${ok} מכתבים ב-ZIP${fail ? ` (${fail} נכשלו)` : ''}`);
+  EC_STATE._completed = true;
+}
+
+// צילום מצב של כל ההגדרות ברגע הלחיצה על שליחה — הלולאה עובדת רק מולו
+function _ec_snapshot() {
+  return {
+    template: EC_STATE.template,
+    recipients: EC_STATE.recipients.slice(),
+    testMode: !!EC_STATE.testMode,
+    testEmail: (EC_STATE.testEmail || '').trim(),
+    subject: EC_STATE.subject,
+    bodyText: EC_STATE.bodyText == null ? EC_DEFAULT_BODY : EC_STATE.bodyText,
+    shortNote: EC_STATE.shortNote,
+    extraLetter: EC_STATE.extraLetter,
+    letterDate: EC_STATE.letterDate,
+    statusFilters: EC_STATE.statusFilters,
+  };
 }
 
 function _ec_safeFilename(name) {
   return name.replace(/[\/\\:*?"<>|]/g, '_').substring(0, 100);
+}
+// שם קובץ ייחודי בתוך ZIP: שתי בנות באותו שם → "שם.pdf", "שם (2).pdf" (אחרת השנייה דורסת את הראשונה בשקט)
+function _ec_uniqueZipName(used, fname) {
+  if (!used.has(fname)) { used.add(fname); return fname; }
+  const m = fname.match(/^(.*?)(\.[^.]+)?$/);
+  const base = m[1], ext = m[2] || '';
+  for (let n = 2; ; n++) {
+    const cand = `${base} (${n})${ext}`;
+    if (!used.has(cand)) { used.add(cand); return cand; }
+  }
 }
 
 // בוחר את ה-slug האפקטיבי פר-נמען: למכתב הורים, אם המשפחה לא פנתה — תבנית 'parents_no_inquiry'.
@@ -9248,8 +9291,14 @@ function _ec_recipientFilename(r, ext) {
 
 // =============== Send via Gmail (real API call) ===============
 async function _ec_sendViaGmail() {
+  if (EC_STATE._sending) return;
   if (!EC_STATE.recipients.length) { toast('אין נמענים', 'warn'); return; }
   if (!EC_STATE.subject.trim()) { toast('נושא חובה', 'warn'); return; }
+  const missingEmail = EC_STATE.recipients.find(r => !r.email);
+  if (missingEmail) {
+    alert(`אחד הנמענים ללא מייל: ${missingEmail.display_name}\nהשליחה נחסמה. תקן ב"רשימות".`);
+    return;
+  }
 
   // ולידציה למצב בדיקה
   if (EC_STATE.testMode) {
@@ -9273,130 +9322,136 @@ async function _ec_sendViaGmail() {
     if (!confirm(`אישור אחרון — ${EC_STATE.recipients.length} מכתבים יישלחו עכשיו.\nבטוח?`)) return;
   }
 
+  // צילום מצב ברגע האישור: מכאן והלאה שום שינוי במסך (כולל הורדת "מייל נסיון") לא משפיע על הלולאה
+  const S = _ec_snapshot();
   const btn = document.getElementById('ec_gmail_btn');
-  btn.disabled = true;
-  btn.textContent = 'שולח...';
+  if (btn) btn.disabled = true;
+  _ec_lock(true, 'מתחיל שליחה...');
+  invalidateFormTemplateCache();  // טקסט התבנית העדכני מהמסד
 
   // השליחה מתבצעת server-side דרך Edge Function — אין צורך ב־OAuth של המשתמש.
   // האימות מתבצע מולה דרך ה־JWT הקיים של Supabase.
-
-  const slug = EC_STATE.template.slug;
+  const slug = S.template.slug;
   const batchId = (crypto.randomUUID ? crypto.randomUUID() : ('batch_' + Date.now()));
-  const logRows = [];
-  let ok = 0, fail = 0;
+  const subject = (S.testMode ? '[בדיקה] ' : '') + S.subject;
+  let ok = 0, fail = 0, logFail = 0;
   const failures = [];
+  const failedRecipients = [];   // למי לא נשלח — להצעת "שלח שוב רק לנכשלים"
+  let aborted = null;            // הודעת עצירה (הרשאה / חיבור)
+  const sentParentGirlIds = [];
 
-  for (let i = 0; i < EC_STATE.recipients.length; i++) {
-    const r = EC_STATE.recipients[i];
-    btn.textContent = `שולח ${i+1}/${EC_STATE.recipients.length}...`;
-    try {
-      const pdfBlob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, short_note: EC_STATE.shortNote, extra_letter: EC_STATE.extraLetter });
-      // CC = גלוי לכולם: עוזרי הסמינר (משרד/נוסף) + CC ידני + ccContacts
-      const realCc = _ec_collectAllCcEmails(r.cc_emails);
-      // BCC = נסתר מכולם: שדה bcc הידני + bccContacts + סמינר של הבת (אם נבחר "העתק לסמינר" כ-BCC)
-      const realBcc = _ec_collectAllBccEmails(r.bcc_emails);
-      const realTo = r.email;
+  try {
+    for (let i = 0; i < S.recipients.length; i++) {
+      const r = S.recipients[i];
+      if (aborted) { failedRecipients.push(r); continue; }
+      _ec_lock(true, `שולח ${i+1}/${S.recipients.length}...`);
+      try {
+        const pdfBlob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, letter_date: S.letterDate, short_note: S.shortNote, extra_letter: S.extraLetter });
+        // CC = גלוי לכולם: עוזרי הסמינר (משרד/נוסף) + CC ידני + ccContacts
+        const realCc = _ec_collectAllCcEmails(r.cc_emails);
+        // BCC = נסתר מכולם: שדה bcc הידני + bccContacts + סמינר של הבת (אם נבחר "העתק לסמינר" כ-BCC)
+        const realBcc = _ec_collectAllBccEmails(r.bcc_emails);
+        const realTo = r.email;
 
-      // מצב בדיקה: TO → testEmail; CC ו־BCC מתבטלים (לא נרצה לדגום לאמת)
-      const toEmail   = EC_STATE.testMode ? EC_STATE.testEmail : realTo;
-      const ccList    = EC_STATE.testMode ? [] : realCc;
-      const bccList   = EC_STATE.testMode ? [] : realBcc;
-      const subject   = EC_STATE.subject;
-      const bodyText  = EC_STATE.bodyText || '';
+        // מצב בדיקה: TO → testEmail; CC ו־BCC מתבטלים (לא נרצה לדגום לאמת)
+        const toEmail   = S.testMode ? S.testEmail : realTo;
+        const ccList    = S.testMode ? [] : realCc;
+        const bccList   = S.testMode ? [] : realBcc;
 
-      const filename = _ec_recipientFilename(r, 'pdf');
-      await sendGmailMessage({
-        to: toEmail,
-        cc: ccList,
-        bcc: bccList,
-        replyTo: GMAIL_FROM_EMAIL,
-        subject,
-        bodyText,
-        attachment: { blob: pdfBlob, filename, mime: 'application/pdf' },
-      });
-
-      logRows.push({
-        batch_id: batchId,
-        template_id: EC_STATE.template.id,
-        template_slug: slug,
-        recipient_email: toEmail,
-        recipient_name: (EC_STATE.testMode ? '🧪 ' : '') + r.display_name,
-        recipient_kind: r.kind,
-        recipient_ref_id: r.ref_id,
-        subject,
-        body_preview: (EC_STATE.bodyText || '').substring(0, 300),
-        season_id: CURRENT_SEASON_ID,
-        girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
-        status_filters: EC_STATE.statusFilters,
-        letter_date: (EC_STATE.letterDate || new Date().toISOString()).substring(0, 10),
-        sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
-        sent_by_email: CURRENT_USER && CURRENT_USER.email,
-        metadata: {
-          mock: false,
-          via: 'gmail',
-          test_mode: EC_STATE.testMode,
-          cc_list: ccList,
-          bcc_list: bccList,
-          real_recipient_email: EC_STATE.testMode ? realTo : undefined,
-          real_cc_list:  EC_STATE.testMode ? realCc  : undefined,
-          real_bcc_list: EC_STATE.testMode ? realBcc : undefined,
-          // תוספות חד־פעמיות — נשמרות לתיעוד
-          short_note: EC_STATE.shortNote || undefined,
-          extra_letter: EC_STATE.extraLetter || undefined,
-        },
-      });
-      ok++;
-    } catch (e) {
-      console.error('Gmail send failed for', r, e);
-      fail++;
-      failures.push(`${r.display_name}: ${e.message}`);
-    }
-  }
-
-  if (logRows.length) {
-    const { error } = await sb.from('email_send_log').insert(logRows);
-    if (error) console.warn('email_send_log insert failed:', error.message);
-  }
-
-  // === סימון בנות שקיבלו מכתב הורים ===
-  // רק בשליחה אמיתית (לא נסיון), רק לתבנית parents, רק עבור בנות שהשליחה הצליחה.
-  if (!EC_STATE.testMode && EC_STATE.template.recipient_kind === 'parents') {
-    const sentGirlIds = logRows
-      .filter(l => l.recipient_kind === 'parents' && l.recipient_ref_id)
-      .map(l => l.recipient_ref_id);
-    if (sentGirlIds.length > 0) {
-      const nowIso = new Date().toISOString();
-      const { error: plcErr } = await sb.from('placements')
-        .update({ parent_letter_sent_at: nowIso })
-        .in('girl_id', sentGirlIds)
-        .eq('season_id', CURRENT_SEASON_ID);
-      if (plcErr) {
-        console.warn('parent_letter_sent_at update failed:', plcErr.message);
-      } else {
-        // עדכן ROWS המקומי (לרענון תצוגה בלי לטעון מ־DB)
-        sentGirlIds.forEach(gid => {
-          const r = (ROWS || []).find(x => x.id === gid);
-          if (r) {
-            r.parent_letter_sent_at = nowIso;
-            if (r._plc) r._plc.parent_letter_sent_at = nowIso;
-          }
+        const filename = _ec_recipientFilename(r, 'pdf');
+        await sendGmailMessage({
+          to: toEmail,
+          cc: ccList,
+          bcc: bccList,
+          replyTo: GMAIL_FROM_EMAIL,
+          subject,
+          bodyText: S.bodyText,
+          attachment: { blob: pdfBlob, filename, mime: 'application/pdf' },
         });
-        if (typeof applyFilters === 'function') applyFilters();
+        ok++;
+
+        // רישום ביומן מיד אחרי כל מייל — סגירת טאב באמצע לא מאבדת תיעוד
+        const { error: logErr } = await sb.from('email_send_log').insert({
+          batch_id: batchId,
+          template_id: S.template.id,
+          template_slug: slug,
+          recipient_email: toEmail,
+          recipient_name: (S.testMode ? '🧪 ' : '') + r.display_name,
+          recipient_kind: r.kind,
+          recipient_ref_id: r.ref_id,
+          subject,
+          body_preview: (S.bodyText || '').substring(0, 300),
+          season_id: CURRENT_SEASON_ID,
+          girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
+          status_filters: S.statusFilters,
+          letter_date: (S.letterDate || new Date().toISOString()).substring(0, 10),
+          sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
+          sent_by_email: CURRENT_USER && CURRENT_USER.email,
+          metadata: {
+            mock: false,
+            via: 'gmail',
+            test_mode: S.testMode,
+            cc_list: ccList,
+            bcc_list: bccList,
+            real_recipient_email: S.testMode ? realTo : undefined,
+            real_cc_list:  S.testMode ? realCc  : undefined,
+            real_bcc_list: S.testMode ? realBcc : undefined,
+            short_note: S.shortNote || undefined,
+            extra_letter: S.extraLetter || undefined,
+          },
+        });
+        if (logErr) { logFail++; console.warn('email_send_log insert failed:', logErr.message); }
+
+        // סימון "מכתב הורים נשלח" — רק בשליחה אמיתית, לתבנית הורים, מיד לבת הזו
+        if (!S.testMode && S.template.recipient_kind === 'parents' && r.kind === 'parents' && r.ref_id) {
+          const nowIso = new Date().toISOString();
+          const { error: plcErr } = await sb.from('placements').update({ parent_letter_sent_at: nowIso })
+            .eq('girl_id', r.ref_id).eq('season_id', CURRENT_SEASON_ID);
+          if (plcErr) console.warn('parent_letter_sent_at update failed:', plcErr.message);
+          else {
+            sentParentGirlIds.push(r.ref_id);
+            const row = (ROWS || []).find(x => x.id === r.ref_id);
+            if (row) { row.parent_letter_sent_at = nowIso; if (row._plc) row._plc.parent_letter_sent_at = nowIso; }
+          }
+        }
+      } catch (e) {
+        console.error('Gmail send failed for', r, e);
+        fail++;
+        failedRecipients.push(r);
+        failures.push(`${r.display_name}: ${e.message}`);
+        // בעיית הרשאה/התחברות — אין טעם להמשיך ללולאה של מאות כשלונות זהים
+        if (e.status === 401 || e.status === 403) {
+          aborted = `השליחה נעצרה: אין הרשאה לשרת המיילים (${e.status}). התחבר מחדש ונסה שוב.`;
+        } else if (e.status === 500 || e.status === 502 || e.status === 503 || /Failed to fetch|NetworkError/i.test(e.message || '')) {
+          aborted = `השליחה נעצרה: שרת המיילים לא זמין (${e.status || 'רשת'}). נסה שוב בעוד כמה דקות.`;
+        }
       }
     }
+  } finally {
+    _ec_lock(false);
+    if (btn) { btn.disabled = false; btn.textContent = EC_STATE.testMode ? '🧪 שלח מייל נסיון' : '✉ שלח מיילים'; }
   }
+
+  if (sentParentGirlIds.length && typeof applyFilters === 'function') applyFilters();
 
   // שמירת ברירות מחדל לעותקים — לפתיחה הבאה של המודאל
   _ec_saveCopiesDefaults();
 
-  btn.disabled = false;
-  btn.textContent = EC_STATE.testMode ? '🧪 שלח מייל נסיון' : '✉ שלח מיילים';
-
-  if (fail === 0) {
-    alert(`✅ נשלחו ${ok} מיילים בהצלחה!${EC_STATE.testMode ? `\n\n(במצב בדיקה — כולם הלכו ל־${EC_STATE.testEmail})` : ''}`);
+  const notSent = S.recipients.length - ok;
+  const logNote = logFail ? `\n\n⚠ ${logFail} מיילים נשלחו אך לא נרשמו בהיסטוריה (תקלת מסד).` : '';
+  if (notSent === 0) {
+    alert(`✅ נשלחו ${ok} מיילים בהצלחה!${S.testMode ? `\n\n(במצב בדיקה — כולם הלכו ל־${S.testEmail})` : ''}${logNote}`);
+    EC_STATE._completed = true;
     document.getElementById('ec_scrim')?.remove();
-  } else {
-    alert(`⚠️ נשלחו ${ok}, נכשלו ${fail}.\n\nכישלונות:\n${failures.join('\n')}`);
+    return;
+  }
+  const head = aborted ? `${aborted}\n\nנשלחו ${ok}, לא נשלחו ${notSent}.` : `⚠️ נשלחו ${ok}, נכשלו ${fail}.`;
+  alert(`${head}\n\nכישלונות:\n${failures.slice(0, 15).join('\n')}${failures.length > 15 ? `\n…ועוד ${failures.length - 15}` : ''}${logNote}`);
+  // הצעה: להשאיר ברשימת הנמענים רק את מי שלא קיבל — כדי לא לשלוח שוב למי שכבר קיבל
+  if (ok > 0 && confirm(`להשאיר ברשימת הנמענים רק את ${notSent} שלא נשלח להם, כדי לשלוח להם שוב?\n\n(ביטול = הרשימה המלאה נשארת)`)) {
+    EC_STATE.recipients = failedRecipients;
+    EC_STATE._partialRetry = true;
+    _ec_renderStep();
   }
 }
 
@@ -9584,9 +9639,10 @@ async function _ec_actionZip() {
     btn.textContent = 'בונה ZIP...';
     const zip = new JSZip();
     let ok = 0, fail = 0;
+    const usedNames = new Set();
     for (const p of pdfs) {
       if (p.error || !p.blob) { fail++; continue; }
-      const fname = _ec_recipientFilename(p.recipient, 'pdf');
+      const fname = _ec_uniqueZipName(usedNames, _ec_recipientFilename(p.recipient, 'pdf'));
       zip.file(fname, p.blob);
       ok++;
     }
@@ -10064,7 +10120,8 @@ const FORM_TEMPLATE_CACHE = {};  // slug → { sections: {...} }
 async function ensureFormTemplateContent(slug) {
   if (FORM_TEMPLATE_CACHE[slug]) return FORM_TEMPLATE_CACHE[slug];
   const { data, error } = await sb.from('form_templates').select('content_json').eq('slug', slug).maybeSingle();
-  if (error) { console.warn('[tpl] load failed', error.message); return null; }
+  if (error) throw new Error('טעינת תבנית המכתב נכשלה: ' + error.message);
+  if (!data) console.warn('[tpl] no template row for', slug, '— using built-in text');
   const content = data && data.content_json;
   if (content) FORM_TEMPLATE_CACHE[slug] = content;
   return content;
@@ -10711,7 +10768,7 @@ function drawWrappedRTL_paginated(pdf, text, rightX, leftX, startY, opts, addLet
 // לא קופסה צבעונית — אנחנו במכתב רשמי, לא ב־UI.
 function appendShortNote(pdf, noteText, lastY, addLetterheadPage) {
   const RIGHT_X = 190, LEFT_X = 20;
-  const PAGE_BOTTOM = 262;          // מעל הפוטר הקבוע במכתב להורים (y=268)
+  const PAGE_BOTTOM = 240;          // מעל הפוטר הקבוע במכתב להורים (מתחיל ב-y=248)
   const GAP_ABOVE = 10;             // רווח לפני ההערה
   const LINE_H = 5.5;
 
