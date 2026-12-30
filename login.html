@@ -98,10 +98,13 @@
     }
   });
 
+  // בריחה ל-ilike: _ ו-% הם תווי-כללי
+  function _ilikeEscape(v) { return String(v || '').replace(/[\\%_]/g, '\\$&'); }
+
   async function checkProfile(user) {
     showMsg('בודק הרשאה...', 'info');
     const { data, error } = await sb.from('user_profiles').select('role, is_active')
-      .ilike('email', user.email).maybeSingle();
+      .ilike('email', _ilikeEscape(user.email)).limit(1).maybeSingle();
     if (error) {
       showMsg('שגיאה בבדיקת ההרשאה: ' + error.message, 'error');
       return;
@@ -122,7 +125,7 @@
     // מחפש בקשה ממתינה בלבד — מאושרות/דחויות לא חוסמות הגשה חדשה
     const { data: existing } = await sb.from('access_requests')
       .select('id, status, requested_at')
-      .ilike('email', user.email).eq('status', 'pending').maybeSingle();
+      .ilike('email', _ilikeEscape(user.email)).eq('status', 'pending').limit(1).maybeSingle();
 
     if (existing) {
       showMsg(`⏳ בקשתך לגישה הוגשה ב־${String(existing.requested_at).substring(0,10)} וממתינה לאישור מנהל.`, 'info');

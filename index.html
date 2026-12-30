@@ -1829,20 +1829,47 @@ const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY
 // מצב משתמש וסוג תפקיד — נטען לפני האפליקציה
 let CURRENT_USER = null;   // { id, email, full_name, role }
 
+// מסך שגיאה פשוט כשהאפליקציה לא מצליחה לעלות (רשת / מסד) — במקום דף לבן או ניתוק מיותר
+function _bootFail(msg) {
+  document.body.style.visibility = 'visible';
+  document.body.innerHTML = `
+    <div style="max-width:420px;margin:80px auto;padding:28px;border:1px solid #e5e7eb;border-radius:12px;font-family:inherit;text-align:center;">
+      <div style="font-size:18px;font-weight:700;margin-bottom:10px;">המערכת לא הצליחה להיטען</div>
+      <div style="color:#6b7280;font-size:14px;margin-bottom:18px;white-space:pre-wrap;">${_esc(msg)}</div>
+      <button onclick="location.reload()" style="padding:9px 22px;border-radius:8px;border:1px solid #d1d5db;background:#fff;cursor:pointer;font-family:inherit;font-size:14px;">נסה שוב</button>
+    </div>`;
+}
+// בריחה ל-ilike: _ ו-% הם תווי-כללי ב-PostgREST
+function _ilikeEscape(v) { return String(v || '').replace(/[\\%_]/g, '\\$&'); }
+
 async function requireAuth() {
-  const { data: { session } } = await sb.auth.getSession();
+  const { data: { session }, error: sessErr } = await sb.auth.getSession();
+  if (sessErr) { _bootFail('שגיאה בבדיקת ההתחברות: ' + sessErr.message); return false; }
   if (!session) {
     window.location.href = './login.html';
     return false;
   }
-  const { data: profile } = await sb.from('user_profiles').select('*')
-    .ilike('email', session.user.email).maybeSingle();
+  // הפרופיל מקושר למשתמש לפי מזהה (מתעדכן בכל כניסה); גיבוי — לפי מייל
+  let { data: profile, error: profErr } = await sb.from('user_profiles').select('*').eq('id', session.user.id).maybeSingle();
+  if (!profErr && !profile && session.user.email) {
+    ({ data: profile, error: profErr } = await sb.from('user_profiles').select('*')
+      .ilike('email', _ilikeEscape(session.user.email)).limit(1).maybeSingle());
+  }
+  if (profErr) {
+    // תקלה זמנית (רשת/מסד) — לא מנתקים משתמש תקין בגללה
+    _bootFail('לא ניתן לבדוק הרשאה כרגע: ' + profErr.message);
+    return false;
+  }
   if (!profile || !profile.is_active) {
     alert('אין לך הרשאה לגשת למערכת. פנה למנהל.');
     await sb.auth.signOut();
     window.location.href = './login.html';
     return false;
   }
+  // ניתוק (מטאב אחר / פקיעת התחברות) — חזרה למסך הכניסה במקום טבלה שמתרוקנת בשקט
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT') window.location.href = './login.html';
+  });
   CURRENT_USER = {
     id: session.user.id,
     email: session.user.email,
@@ -1986,6 +2013,7 @@ const BULK_SELECTED = new Set();  // מזהה פנימי (girls.id) של בנו�
 function setEditMode(on) {
   on = !!on;
   if (on === EDIT_MODE) return;  // אין שינוי
+  if (on && !canEditSeminarData()) { toast('אין לך הרשאת עריכה', 'warn'); return; }
   // בכניסה למצב עריכה — אישור אחד עם המלצת גיבוי
   if (on && !EDIT_MODE) {
     if (!confirm('⚠️ אתה נכנס למצב עריכה.\n\nעריכת פרטי תלמידות היא פעולה רגישה. מומלץ לבצע גיבוי לפני שינויים נרחבים (כפתור 💾 גיבוי בכותרת).\n\nלהמשיך?')) {
@@ -1995,7 +2023,7 @@ function setEditMode(on) {
   EDIT_MODE = on;
   document.body.classList.toggle('edit-mode', EDIT_MODE);
   document.getElementById('edit_label').textContent = EDIT_MODE ? 'מצב עריכה דלוק' : 'מצב עריכה כבוי';
-  document.getElementById('btn_add').style.display = EDIT_MODE ? '' : 'none';
+  document.getElementById('btn_add').style.display = (EDIT_MODE && canEditGirls()) ? '' : 'none';
   // רענון כותרת + שורות (עמודת × נוספת/נעלמת)
   if (typeof renderHeader === 'function') renderHeader();
   if (typeof applyFilters === 'function') applyFilters();
@@ -2177,7 +2205,10 @@ async function promptNewSeason() {
   try {
     await processLoadStudents(studentsRows, file.name, 'add', { skipConfirm: true });
   } catch (err) {
-    toast('עונה נוצרה, אבל טעינת התלמידות נכשלה: ' + err.message, 'warn');
+    console.error(err);
+    alert('העונה נוצרה והפכה לנוכחית, אבל טעינת התלמידות נכשלה:\n' + err.message +
+      '\n\nאפשר לטעון את הקובץ שוב דרך "טען מקור" (מצב הוספה).');
+    location.reload();
     return;
   }
   // processLoadStudents כבר עושה location.reload() בסוף
@@ -2218,8 +2249,10 @@ function _pickFile(accept) {
 
 async function loadSeasons() {
   const { data, error } = await sb.from('seasons').select('*').order('sort_order');
-  if (error) { console.error(error); return; }
-  SEASONS = data || [];
+  // בלי עונה אין טעינה: אחרת הטבלה הייתה טוענת את כל העונות יחד וכותבת בלי עונה
+  if (error) throw new Error('שגיאה בטעינת העונות: ' + error.message);
+  if (!data || !data.length) throw new Error('לא הוגדרה אף עונה במערכת');
+  SEASONS = data;
   const currentRow = SEASONS.find(s => s.is_current);
   IS_CURRENT_SEASON_ID = currentRow ? currentRow.id : (SEASONS[0] && SEASONS[0].id);
   // CURRENT_SEASON_ID נטען מ־localStorage, ברירת מחדל = העונה הנוכחית
@@ -2954,7 +2987,7 @@ function setupAllFilters() {
   document.querySelectorAll('.ms-wrap').forEach(setupMultiSelect);
 }
 
-const UNPLACED_VALUES = ['', 'עדיין לא שובץ', 'מקדמת'];
+const UNPLACED_VALUES = [EMPTY_MARKER, 'עדיין לא שובץ', 'מקדמת'];
 
 function isUnplaced(r) {
   return !r.placement_seminar || UNPLACED_VALUES.includes(r.placement_seminar);
@@ -3075,9 +3108,7 @@ async function startEdit(td, gid) {
     const newVal = currentVal ? null : new Date().toISOString();
     td.innerHTML = `<span class="save-indicator saving">⏳</span>`;
     try {
-      await saveEdit(row, col, newVal);
-      await auditLog('placements', row.id, 'update',
-        { [col.key]: currentVal }, { [col.key]: newVal });
+      await _auditFromDesc(await saveEdit(row, col, newVal));
       await refreshRow(row.id);
       const updated = ROWS.find(r => r.id === row.id) || row;
       td.innerHTML = renderCell(col, updated);
@@ -3166,12 +3197,10 @@ async function _finishCurrent(commit) {
   // שומר
   td.innerHTML = `<span class="save-indicator saving">⏳</span>${renderCell(col, row)}`;
   try {
-    await saveEdit(row, col, newValue);
-    // ביומן ובביטול — "יסודי" מוצג כשם (סמל), לא כמזהה
+    // saveEdit מחזיר תיאור ליומן עם מזהה הרשומה האמיתית (ולא מזהה הבת) ושמות עמודות המסד
+    await _auditFromDesc(await saveEdit(row, col, newValue));
+    // בתיאור הביטול — "יסודי" מוצג כשם (סמל), לא כמזהה
     const _lbl = v => col.edit.type === 'source_school' ? (_schoolLabel(v) || null) : v;
-    // audit log
-    await auditLog(col.edit.table || 'girls', row.id, 'update',
-      { [col.key]: _lbl(originalValue) }, { [col.key]: _lbl(newValue) });
 
     // undo/redo
     const girlId = row.id;
@@ -3181,19 +3210,14 @@ async function _finishCurrent(commit) {
       description: `${col.label}: "${_lbl(oldVal) || ''}" → "${_lbl(newVal) || ''}"`,
       undo: async () => {
         const freshRow = ROWS.find(r => r.id === girlId);
-        if (freshRow) {
-          await saveEdit(freshRow, col, oldVal);
-          await auditLog(col.edit.table || 'girls', girlId, 'undo',
-            { [col.key]: _lbl(newVal) }, { [col.key]: _lbl(oldVal) });
-        }
+        if (!freshRow) return;
+        const d = await saveEdit(freshRow, col, oldVal);
+        await _auditFromDesc(d, d && d.action === 'insert' ? 'insert' : 'undo');
       },
       redo: async () => {
         const freshRow = ROWS.find(r => r.id === girlId);
-        if (freshRow) {
-          await saveEdit(freshRow, col, newVal);
-          await auditLog(col.edit.table || 'girls', girlId, 'update',
-            { [col.key]: _lbl(oldVal) }, { [col.key]: _lbl(newVal) });
-        }
+        if (!freshRow) return;
+        await _auditFromDesc(await saveEdit(freshRow, col, newVal));
       },
     });
 
@@ -3217,10 +3241,30 @@ async function _finishCurrent(commit) {
 // שם עמודה בעברית לפי המפתח (לשינויים שנרשמו מעריכה בטבלה: placement_status, pref_1...).
 // אם אין עמודה כזו — המפתח עצמו.
 function _colLabel(k) {
-  if (k === 'season_id') return 'עונה';
+  if (AUDIT_FIELD_LABELS[k]) return AUDIT_FIELD_LABELS[k];
   const c = (typeof ALL_COLS !== 'undefined') && ALL_COLS.find(x => x.key === k);
   return c ? c.label : k;
 }
+// תוויות לשדות מסד כפי שהם נרשמים ביומן (שמות עמודות אמיתיים של girls / registrations / placements)
+const AUDIT_FIELD_LABELS = {
+  season_id: 'עונה', national_id: 'ת.ז', family_name: 'שם משפחה', first_name: 'שם פרטי',
+  notes: 'הערה', sector: 'שיוך', community: 'קהילה', city: 'עיר',
+  address_street: 'רחוב', address_number: 'בית',
+  mother_name: 'שם אם', mother_phone: 'טלפון אם', mother_national_id: 'ת.ז אם',
+  father_name: 'שם אב', father_phone: 'טלפון אב', father_national_id: 'ת.ז אב',
+  email: 'מייל', inquiry_made: 'פניה', source_school_id: 'יסודי',
+  seminar_id: 'סמינר', response: 'תשובה', class_type: 'א-ו', class_variant: 'מקבילה',
+  preference_order: 'העדפה', status: 'סטטוס', is_final: 'סופי',
+  parent_letter_sent_at: 'מכתב הורים נשלח', is_archived: 'בארכיון',
+};
+// עמודות שמותר לשחזר דרך "בטל פעולה" בהיסטוריה — לפי טבלה
+const UNDOABLE_COLS = {
+  girls: new Set(['national_id','first_name','family_name','source_school_id','sector','community',
+    'address_street','address_number','city','mother_name','mother_national_id','mother_phone',
+    'father_name','father_national_id','father_phone','email','notes','inquiry_made']),
+  registrations: new Set(['seminar_id','response','class_type','class_variant','notes']),
+  placements: new Set(['seminar_id','status','is_final','notes','parent_letter_sent_at']),
+};
 
 function _schoolGroups() {
   const byName = (a, b) => HE_CMP(a.name || '', b.name || '');
@@ -3249,67 +3293,72 @@ async function saveEdit(row, col, newValue) {
       : (DATA.source_schools.find(s => s.name === v && s.is_elementary)
          || DATA.source_schools.find(s => s.name === v));
     const school_id = school ? school.id : null;
-    const { data, error } = await sb.from('girls').update({ source_school_id: school_id }).eq('id', row.id).select();
-    if (error) throw error;
-    if (!data || data.length === 0) throw new Error('הפעולה נכשלה — ייתכן שאין הרשאה');
-    return;
+    const oldId = row.source_school_id ?? null;
+    await _dbUpdate('girls', row.id, { source_school_id: school_id });
+    return _auditDesc('girls', row.id, 'update', { source_school_id: oldId }, { source_school_id: school_id });
   }
   if (e.table === 'girls') {
     if (/_phone$/.test(e.dbField)) newValue = _normPhone(newValue);
     else if (typeof newValue === 'string' && e.dbField !== 'notes') newValue = _cleanText(newValue) || null;
-    const { data, error } = await sb.from('girls').update({ [e.dbField]: newValue }).eq('id', row.id).select();
-    if (error) throw error;
-    if (!data || data.length === 0) throw new Error('הפעולה נכשלה — ייתכן שאין הרשאה');
-  } else if (e.table === 'registrations') {
-    // מוצאים אם יש רישום קיים למפתח (girl_id, preference_order)
-    const existing = row._regs.find(r => r.preference_order === e.preference_order);
-    if (e.type === 'seminar') {
-      const sem = DATA.seminars.find(s => s.name === newValue);
-      const seminar_id = sem ? sem.id : null;
-      if (existing) {
-        const { error } = await sb.from('registrations').update({ seminar_id }).eq('id', existing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await sb.from('registrations').insert({
-          girl_id: row.id, seminar_id, preference_order: e.preference_order,
-          season_id: CURRENT_SEASON_ID,
-        });
-        if (error) throw error;
-      }
-    } else { // enum (response)
-      if (existing) {
-        const { error } = await sb.from('registrations').update({ [e.dbField]: newValue }).eq('id', existing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await sb.from('registrations').insert({
-          girl_id: row.id, preference_order: e.preference_order, [e.dbField]: newValue,
-          season_id: CURRENT_SEASON_ID,
-        });
-        if (error) throw error;
-      }
-    }
-  } else if (e.table === 'placements') {
-    const existing = row._plc && row._plc.id ? row._plc : null;
-    if (e.type === 'seminar') {
-      const sem = DATA.seminars.find(s => s.name === newValue);
-      const seminar_id = sem ? sem.id : null;
-      if (existing) {
-        const { error } = await sb.from('placements').update({ seminar_id }).eq('id', existing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await sb.from('placements').insert({ girl_id: row.id, seminar_id, season_id: CURRENT_SEASON_ID });
-        if (error) throw error;
-      }
-    } else { // enum / text
-      if (existing) {
-        const { error } = await sb.from('placements').update({ [e.dbField]: newValue }).eq('id', existing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await sb.from('placements').insert({ girl_id: row.id, [e.dbField]: newValue, season_id: CURRENT_SEASON_ID });
-        if (error) throw error;
-      }
-    }
+    const oldVal = row[e.dbField] ?? null;
+    await _dbUpdate('girls', row.id, { [e.dbField]: newValue });
+    return _auditDesc('girls', row.id, 'update', { [e.dbField]: oldVal }, { [e.dbField]: newValue });
   }
+  if (e.table === 'registrations') {
+    // מוצאים אם יש רישום קיים למפתח (girl_id, preference_order)
+    const existing = (row._regs || []).find(r => r.preference_order === e.preference_order);
+    const field = e.type === 'seminar' ? 'seminar_id' : e.dbField;
+    const value = e.type === 'seminar' ? _seminarIdByName(newValue) : newValue;
+    if (existing) {
+      await _dbUpdate('registrations', existing.id, { [field]: value });
+      return _auditDesc('registrations', existing.id, 'update',
+        { [field]: existing[field] ?? null, girl_id: row.id }, { [field]: value, girl_id: row.id });
+    }
+    const payload = { girl_id: row.id, preference_order: e.preference_order, [field]: value, season_id: CURRENT_SEASON_ID };
+    const inserted = await _dbInsert('registrations', payload);
+    return _auditDesc('registrations', inserted.id, 'insert', null, payload);
+  }
+  if (e.table === 'placements') {
+    const existing = row._plc && row._plc.id ? row._plc : null;
+    const field = e.type === 'seminar' ? 'seminar_id' : e.dbField;
+    const value = e.type === 'seminar' ? _seminarIdByName(newValue) : newValue;
+    if (existing) {
+      await _dbUpdate('placements', existing.id, { [field]: value });
+      return _auditDesc('placements', existing.id, 'update',
+        { [field]: existing[field] ?? null, girl_id: row.id }, { [field]: value, girl_id: row.id });
+    }
+    const payload = { girl_id: row.id, [field]: value, season_id: CURRENT_SEASON_ID };
+    const inserted = await _dbInsert('placements', payload);
+    return _auditDesc('placements', inserted.id, 'insert', null, payload);
+  }
+  return null;
+}
+
+// --- עזרי כתיבה למסד: כל עדכון מאומת (שורה אחת לפחות נפגעה), כל הוספה מחזירה את השורה ---
+function _seminarIdByName(name) {
+  if (name == null || name === '') return null;
+  const sem = (DATA.seminars || []).find(s => s.name === name);
+  return sem ? sem.id : null;
+}
+async function _dbUpdate(table, id, fields) {
+  const { data, error } = await sb.from(table).update(fields).eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error('הפעולה נכשלה — הרשומה לא נמצאה או שאין הרשאה');
+  return data[0];
+}
+async function _dbInsert(table, payload) {
+  const { data, error } = await sb.from(table).insert(payload).select().single();
+  if (error) throw error;
+  return data;
+}
+// תיאור לרישום ביומן: תמיד מזהה הרשומה האמיתית (placements.id / registrations.id) ושמות עמודות של המסד.
+// girl_id נוסף לערכים כדי שההיסטוריה תדע לאיזו בת זה שייך גם אם הרשומה נמחקה בינתיים.
+function _auditDesc(table, record_id, action, oldV, newV) {
+  return { table, record_id, action, old: oldV, new: newV };
+}
+async function _auditFromDesc(desc, actionOverride) {
+  if (!desc) return;
+  await auditLog(desc.table, desc.record_id, actionOverride || desc.action, desc.old, desc.new);
 }
 
 async function refreshRow(gid) {
@@ -3497,7 +3546,7 @@ async function loadTimelineForGirl(girl) {
 
   const friendlyValue = (key, val) => {
     if (val == null || val === '') return '(ריק)';
-    if (key === 'seminar_id') return (semByID[val] || {}).name || `#${val}`;
+    if (key === 'seminar_id') return (semByID[val] || {}).name || (typeof val === 'string' && !/^\d+$/.test(val) ? val : `#${val}`);
     if (key === 'source_school_id') {
       const s = (DATA.source_schools || []).find(x => x.id === val);
       return s ? s.name : `#${val}`;
@@ -3823,6 +3872,7 @@ async function saveModal() {
 // ניקוי שדה של בת לפני שמירה: טלפון → _normPhone; טקסט (חוץ מהערה) → _cleanText
 function _cleanGirlField(k, v) {
   if (/_phone$/.test(k)) return _normPhone(v);
+  if (k === 'national_id') return _normNid(v);
   if (typeof v === 'string' && k !== 'notes') return _cleanText(v) || null;
   return v;
 }
@@ -3855,64 +3905,73 @@ async function _applyModalChanges(row, pending) {
   Object.keys(girlUpdate).forEach(k => { oldValues[k] = row[k]; });
 
   if (Object.keys(girlUpdate).length > 0) {
-    const { error } = await sb.from('girls').update(girlUpdate).eq('id', row.id);
-    if (error) throw error;
+    await _dbUpdate('girls', row.id, girlUpdate);
     await auditLog('girls', row.id, 'update', oldValues, girlUpdate);
   }
 
-  await _saveRegAndPlacement(row.id, pending, row);
+  await _saveRegAndPlacement(row.id, pending);
 }
 
-async function _saveRegAndPlacement(girl_id, pending, oldRow = null) {
-  const semIdByName = (n) => (DATA.seminars.find(s => s.name === n) || {}).id || null;
+// שמירת רישומים/שיבוץ מתוך הכרטיס. "קיים או חדש" נקבע לפי המסד ברגע השמירה
+// (ולא לפי צילום המצב שהכרטיס נפתח איתו — שעלול להיות ישן אחרי עדכון מרחוק), וכל שינוי נרשם ביומן.
+async function _saveRegAndPlacement(girl_id, pending) {
+  const regKeys = ['pref_1', 'pref_2', 'advance'].flatMap(o => [`reg_${o}_seminar`, `reg_${o}_response`, `reg_${o}_class`]);
+  const plcKeys = ['plc_seminar','plc_status','plc_is_final','plc_notes'];
+  const touchesRegs = regKeys.some(k => pending[k] !== undefined);
+  const touchesPlc  = plcKeys.some(k => pending[k] !== undefined);
+  if (!touchesRegs && !touchesPlc) return;
+
+  const [regsRes, plcRes] = await Promise.all([
+    touchesRegs ? sb.from('registrations').select('*').eq('girl_id', girl_id) : Promise.resolve({ data: [] }),
+    touchesPlc  ? sb.from('placements').select('*').eq('girl_id', girl_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  if (regsRes.error) throw regsRes.error;
+  if (plcRes.error) throw plcRes.error;
+  const currentRegs = regsRes.data || [];
+  const currentPlc = plcRes.data || null;
 
   // רישומים
   for (const order of ['pref_1', 'pref_2', 'advance']) {
     const semKey = `reg_${order}_seminar`;
     const respKey = `reg_${order}_response`;
     const classKey = `reg_${order}_class`;
-    const touched = [semKey, respKey, classKey].some(k => pending[k] !== undefined);
-    if (!touched) continue;
+    if (![semKey, respKey, classKey].some(k => pending[k] !== undefined)) continue;
 
-    const existing = oldRow ? (oldRow._regs || []).find(r => r.preference_order === order) : null;
-    const payload = { girl_id, preference_order: order };
-    if (pending[semKey] !== undefined) payload.seminar_id = semIdByName(pending[semKey]);
-    if (pending[respKey] !== undefined) payload.response = pending[respKey];
-    if (pending[classKey] !== undefined) payload.class_type = pending[classKey];
+    const upd = {};
+    if (pending[semKey] !== undefined)   upd.seminar_id = _seminarIdByName(pending[semKey]);
+    if (pending[respKey] !== undefined)  upd.response = pending[respKey];
+    if (pending[classKey] !== undefined) upd.class_type = pending[classKey];
 
+    const existing = currentRegs.find(r => r.preference_order === order);
     if (existing) {
-      const upd = {};
-      if ('seminar_id' in payload) upd.seminar_id = payload.seminar_id;
-      if ('response' in payload)   upd.response = payload.response;
-      if ('class_type' in payload) upd.class_type = payload.class_type;
-      const { error } = await sb.from('registrations').update(upd).eq('id', existing.id);
-      if (error) throw error;
+      const oldV = { girl_id };
+      Object.keys(upd).forEach(k => { oldV[k] = existing[k] ?? null; });
+      await _dbUpdate('registrations', existing.id, upd);
+      await auditLog('registrations', existing.id, 'update', oldV, { ...upd, girl_id });
     } else {
-      payload.season_id = CURRENT_SEASON_ID;
-      const { error } = await sb.from('registrations').insert(payload);
-      if (error) throw error;
+      const payload = { girl_id, preference_order: order, ...upd, season_id: CURRENT_SEASON_ID };
+      const inserted = await _dbInsert('registrations', payload);
+      await auditLog('registrations', inserted.id, 'insert', null, payload);
     }
   }
 
   // שיבוץ
-  const plcKeys = ['plc_seminar','plc_status','plc_is_final','plc_notes'];
-  if (plcKeys.some(k => pending[k] !== undefined)) {
-    const existing = oldRow && oldRow._plc && oldRow._plc.girl_id ? oldRow._plc : null;
-    const payload = { girl_id };
-    if (pending.plc_seminar !== undefined)  payload.seminar_id = semIdByName(pending.plc_seminar);
-    if (pending.plc_status !== undefined)   payload.status = pending.plc_status;
-    if (pending.plc_is_final !== undefined) payload.is_final = !!pending.plc_is_final;
-    if (pending.plc_notes !== undefined)    payload.notes = pending.plc_notes;
+  if (touchesPlc) {
+    const upd = {};
+    if (pending.plc_seminar !== undefined)  upd.seminar_id = _seminarIdByName(pending.plc_seminar);
+    if (pending.plc_status !== undefined)   upd.status = pending.plc_status;
+    if (pending.plc_is_final !== undefined) upd.is_final = !!pending.plc_is_final;
+    if (pending.plc_notes !== undefined)    upd.notes = pending.plc_notes;
 
-    if (existing) {
-      const upd = { ...payload };
-      delete upd.girl_id;
-      const { error } = await sb.from('placements').update(upd).eq('id', existing.id);
-      if (error) throw error;
+    if (currentPlc) {
+      const oldV = { girl_id };
+      Object.keys(upd).forEach(k => { oldV[k] = currentPlc[k] ?? null; });
+      await _dbUpdate('placements', currentPlc.id, upd);
+      await auditLog('placements', currentPlc.id, 'update', oldV, { ...upd, girl_id });
     } else {
-      payload.season_id = CURRENT_SEASON_ID;
-      const { error } = await sb.from('placements').insert(payload);
-      if (error) throw error;
+      const payload = { girl_id, ...upd, season_id: CURRENT_SEASON_ID };
+      const inserted = await _dbInsert('placements', payload);
+      await auditLog('placements', inserted.id, 'insert', null, payload);
     }
   }
 }
@@ -4180,19 +4239,33 @@ async function undoAuditEntry(logId) {
   if (log.action !== 'update' || !log.old_value || !log.new_value) {
     toast('לא ניתן לבטל סוג פעולה זה', 'warn'); return;
   }
-  // מציג למשתמש מה הולך לקרות
-  const fields = Object.keys(log.old_value).filter(k => JSON.stringify(log.old_value[k]) !== JSON.stringify(log.new_value[k]));
-  const summary = fields.map(k => `  ${k}: ${log.new_value[k]} → ${log.old_value[k]}`).join('\n');
+  // רק שדות אמיתיים של הטבלה (girl_id/id/season_id הם הקשר בלבד; מפתחות ישנים של תצוגה לא ניתנים לשחזור)
+  const allowed = UNDOABLE_COLS[log.table_name] || new Set();
+  const fields = Object.keys(log.old_value).filter(k => allowed.has(k)
+    && JSON.stringify(log.old_value[k]) !== JSON.stringify(log.new_value[k]));
+  if (!fields.length) { toast('לא ניתן לבטל רשומה זו', 'warn'); return; }
+  const summary = fields.map(k => `  ${_colLabel(k)}: ${log.new_value[k] ?? '(ריק)'} → ${log.old_value[k] ?? '(ריק)'}`).join('\n');
   if (!confirm(`לבטל את הפעולה?\n\nישוחזרו הערכים הישנים:\n${summary}`)) return;
 
   try {
+    // בדיקה שהרשומה קיימת ושהערך הנוכחי הוא עדיין מה שנרשם — אחרת מישהו כבר שינה אחרי הפעולה הזו
+    const { data: cur, error: curErr } = await sb.from(log.table_name).select(fields.join(',')).eq('id', log.record_id).maybeSingle();
+    if (curErr) throw curErr;
+    if (!cur) { toast('הרשומה כבר לא קיימת — אין מה לבטל', 'warn'); return; }
+    const drifted = fields.filter(k => JSON.stringify(cur[k] ?? null) !== JSON.stringify(log.new_value[k] ?? null));
+    if (drifted.length) {
+      const lines = drifted.map(k => `  ${_colLabel(k)}: כרגע "${cur[k] ?? '(ריק)'}"`).join('\n');
+      if (!confirm(`שים לב: הרשומה שונתה שוב אחרי הפעולה הזו:\n${lines}\n\nלדרוס את הערך הנוכחי בכל זאת?`)) return;
+    }
     // בנה payload להחזרה
     const restore = {};
     fields.forEach(k => { restore[k] = log.old_value[k]; });
-    const { error: upErr } = await sb.from(log.table_name).update(restore).eq('id', log.record_id);
-    if (upErr) throw upErr;
+    await _dbUpdate(log.table_name, log.record_id, restore);
     // רישום audit להחזרה
-    await auditLog(log.table_name, log.record_id, 'undo', log.new_value, log.old_value);
+    const ctx = log.new_value.girl_id != null ? { girl_id: log.new_value.girl_id } : {};
+    const undoOld = { ...ctx }, undoNew = { ...ctx };
+    fields.forEach(k => { undoOld[k] = cur[k] ?? null; undoNew[k] = log.old_value[k]; });
+    await auditLog(log.table_name, log.record_id, 'undo', undoOld, undoNew);
     toast('הפעולה בוטלה ✓');
     await reloadData();
     showHistory();  // רענון הפיד
@@ -4277,17 +4350,21 @@ async function openBulkPlacement() {
   const sem = (DATA.seminars || []).find(s => s.name === seminarName);
   const newSemId = sem ? sem.id : null;
   if (!confirm(`לעדכן שיבוץ של ${girls.length} בנות ל־"${seminarName || 'ריק'}"?`)) return;
-  await _bulkApply(girls, async (gid) => {
-    const existing = (DATA.placements || []).find(p => p.girl_id === gid);
-    if (existing) {
-      await sb.from('placements').update({ seminar_id: newSemId }).eq('id', existing.id);
-      await auditLog('placements', existing.id, 'update', { seminar_id: existing.seminar_id }, { seminar_id: newSemId });
-    } else {
-      const { data, error } = await sb.from('placements').insert({ girl_id: gid, seminar_id: newSemId, season_id: CURRENT_SEASON_ID }).select().single();
-      if (error) throw error;
-      await auditLog('placements', data.id, 'insert', null, { girl_id: gid, seminar_id: newSemId });
-    }
-  });
+  await _bulkApply(girls, (gid) => _bulkSetPlacementField(gid, 'seminar_id', newSemId));
+}
+
+// עדכון שדה אחד בשיבוץ של בת (או יצירת שיבוץ אם אין) — מאומת ונרשם ביומן עם מזהה השיבוץ
+async function _bulkSetPlacementField(gid, field, value) {
+  const existing = (DATA.placements || []).find(p => p.girl_id === gid);
+  if (existing) {
+    await _dbUpdate('placements', existing.id, { [field]: value });
+    await auditLog('placements', existing.id, 'update',
+      { [field]: existing[field] ?? null, girl_id: gid }, { [field]: value, girl_id: gid });
+  } else {
+    const payload = { girl_id: gid, [field]: value, season_id: CURRENT_SEASON_ID };
+    const inserted = await _dbInsert('placements', payload);
+    await auditLog('placements', inserted.id, 'insert', null, payload);
+  }
 }
 
 async function openBulkStatus() {
@@ -4297,17 +4374,7 @@ async function openBulkStatus() {
   if (choice === null) return;
   const newStatus = choice || null;
   if (!confirm(`לעדכן סטטוס של ${girls.length} בנות ל־"${newStatus || 'ריק'}"?`)) return;
-  await _bulkApply(girls, async (gid) => {
-    const existing = (DATA.placements || []).find(p => p.girl_id === gid);
-    if (existing) {
-      await sb.from('placements').update({ status: newStatus }).eq('id', existing.id);
-      await auditLog('placements', existing.id, 'update', { status: existing.status }, { status: newStatus });
-    } else {
-      const { data, error } = await sb.from('placements').insert({ girl_id: gid, status: newStatus, season_id: CURRENT_SEASON_ID }).select().single();
-      if (error) throw error;
-      await auditLog('placements', data.id, 'insert', null, { girl_id: gid, status: newStatus });
-    }
-  });
+  await _bulkApply(girls, (gid) => _bulkSetPlacementField(gid, 'status', newStatus));
 }
 
 async function openBulkNotes() {
@@ -4319,7 +4386,7 @@ async function openBulkNotes() {
   if (!confirm(`לעדכן הערה של ${girls.length} בנות ל־"${newNotes || '(ריק)'}"?\n\n⚠️ פעולה זו תדרוס הערות קיימות.`)) return;
   await _bulkApply(girls, async (gid) => {
     const oldRow = (DATA.girls || []).find(g => g.id === gid);
-    await sb.from('girls').update({ notes: newNotes }).eq('id', gid);
+    await _dbUpdate('girls', gid, { notes: newNotes });
     await auditLog('girls', gid, 'update', { notes: oldRow ? oldRow.notes : null }, { notes: newNotes });
   });
 }
@@ -10815,11 +10882,15 @@ async function showHistory(tab) {
     cutoff = t.toISOString();
   }
 
+  // ההיסטוריה היא של העונה שמוצגת כרגע בלבד — אחרת פעולות של עונות שונות היו מתערבבות
+  const histLimit = _historyTab === 'all' ? 500 : 1000;
   let q = sb.from('audit_log').select('*').order('created_at', { ascending: false });
+  if (CURRENT_SEASON_ID) q = q.eq('season_id', CURRENT_SEASON_ID);
   if (cutoff) q = q.gte('created_at', cutoff);
-  q = q.limit(_historyTab === 'all' ? 500 : 1000);
+  q = q.limit(histLimit);
   const { data, error } = await q;
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
+  const histTruncated = (data || []).length >= histLimit;
 
   const userIds = [...new Set((data || []).map(d => d.user_id).filter(Boolean))];
   const userByUid = {};
@@ -10864,7 +10935,7 @@ async function showHistory(tab) {
 
   const friendlyValue = (key, val) => {
     if (val == null || val === '') return '(ריק)';
-    if (key === 'seminar_id') return (semByID[val] || {}).name || `סמינר ${val}`;
+    if (key === 'seminar_id') return (semByID[val] || {}).name || (typeof val === 'string' && !/^\d+$/.test(val) ? val : `סמינר ${val}`);
     if (key === 'source_school_id') {
       const s = (DATA.source_schools || []).find(x => x.id === val);
       return s ? s.name : `מוסד ${val}`;
@@ -11050,10 +11121,14 @@ async function showHistory(tab) {
   const summary = buildSummary(data || []);
 
   const canUndo = (log) => {
-    // מאפשר ביטול רק על update פשוט (פחות סיכון cascade)
+    // מאפשר ביטול רק על update פשוט (פחות סיכון cascade), ורק כשהמפתחות הם עמודות אמיתיות של הטבלה
+    // (רשומות ישנות עם מפתחות תצוגה כמו placement_status אינן ניתנות לשחזור בטוח)
     if (log.action !== 'update') return false;
     if (!log.old_value || !log.new_value) return false;
-    return ['girls', 'registrations', 'placements'].includes(log.table_name);
+    const allowed = UNDOABLE_COLS[log.table_name];
+    if (!allowed) return false;
+    return Object.keys(log.old_value).some(k => allowed.has(k)
+      && JSON.stringify(log.old_value[k]) !== JSON.stringify(log.new_value[k]));
   };
 
   const feed = (data || []).map(log => {
@@ -11075,7 +11150,7 @@ async function showHistory(tab) {
     <div class="modal-header">
       <div style="flex:1">
         <h2>📋 היסטוריית שינויים</h2>
-        <div class="subtitle">${data.length} פעולות${cutoff ? '' : ''}</div>
+        <div class="subtitle">${histTruncated ? `${data.length} הפעולות האחרונות (יש עוד — צמצם לפי תקופה)` : `${data.length} פעולות`}</div>
       </div>
       <button class="close" onclick="closeModal()" title="סגור">×</button>
     </div>
@@ -11147,7 +11222,7 @@ async function main() {
     console.error(e);
     document.getElementById('tbody').innerHTML =
       `<tr><td colspan="13" style="text-align:center;padding:40px;color:var(--bad)">
-      שגיאה בטעינת הנתונים מ־Supabase: ${e.message || e}<br>
+      שגיאה בטעינת הנתונים מ־Supabase: ${_esc(e.message || e)}<br>
       <span style="color:var(--muted);font-size:13px">פתח DevTools (F12) לפרטים</span></td></tr>`;
   }
 }
@@ -12182,17 +12257,22 @@ window.addEventListener('afterprint', () => {
 
 // אתחול: קודם מבצע אימות, אח"כ מרנדר
 (async () => {
-  const ok = await requireAuth();
-  if (!ok) return;  // body נשאר hidden, הדפדפן יבצע redirect
-  // רק עכשיו מראים את הדף
-  document.body.style.visibility = 'visible';
-  renderUserBadge();       // קודם ה־badge (צריך להיות ב־DOM)
-  applyRoleVisibility();    // אח"כ הסתרה/מיזוג שורות
-  adjustHeaderForTablet();  // ב־11" — מעבירים 'הרשאות' + avatar לשורה התחתונה
-  renderHeader();
-  renderColPicker();
-  setupAllFilters();
-  main();
+  try {
+    const ok = await requireAuth();
+    if (!ok) return;  // body נשאר hidden, הדפדפן יבצע redirect (או שהוצג מסך שגיאה)
+    // רק עכשיו מראים את הדף
+    document.body.style.visibility = 'visible';
+    renderUserBadge();       // קודם ה־badge (צריך להיות ב־DOM)
+    applyRoleVisibility();    // אח"כ הסתרה/מיזוג שורות
+    adjustHeaderForTablet();  // ב־11" — מעבירים 'הרשאות' + avatar לשורה התחתונה
+    renderHeader();
+    renderColPicker();
+    setupAllFilters();
+    await main();
+  } catch (e) {
+    console.error('bootstrap failed:', e);
+    _bootFail(e && e.message ? e.message : String(e));
+  }
 })();
 
 // מסתיר/מציג כפתורים לפי התפקיד
@@ -12210,6 +12290,9 @@ function applyRoleVisibility() {
     hide('btn_edit');
     hide('btn_undo');
     hide('btn_redo');
+    hide('mb_edit_toggle');
+    hide('mb_undo');
+    hide('mb_redo');
   }
   if (r === 'viewer' || r === 'seminar_editor') {
     hide('btn_add');
@@ -13928,6 +14011,13 @@ function _normDigits(v) {
   const d = s.replace(/\D/g, '');
   return d || null;
 }
+// ת.ז. של בת — נרמול אחיד לכל המסלולים (טעינת מקור, ייבוא, כרטיס): ספרות בלבד,
+// ו-5–8 ספרות מרופדות באפסים ל-9 (אקסל מוחק אפסים מובילים). 9 ספרות ומעלה — כמו שהוא (דרכונים/מספרי תושב).
+function _normNid(v) {
+  const d = _normDigits(v);
+  if (!d) return null;
+  return (d.length >= 5 && d.length < 9) ? d.padStart(9, '0') : d;
+}
 
 // ניקוי טקסט: מסיר תווים נסתרים (כיווניות / רוחב-אפס — מגיעים בהעתק-הדבק מוורד/וואטסאפ),
 // רווח קשיח → רווח רגיל, ורווחים בקצוות. תווים כאלה שוברים מיילים והשוואות (סמל מוסד וכו').
@@ -13966,14 +14056,14 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
   const headerRow = _findStudentsHeaderRow(rows);
   const dataRows = rows.slice(headerRow + 1).filter(r => r.some(c => String(c).trim()));
 
-  if (!dataRows.length) { toast('הקובץ ריק', 'warn'); return; }
+  if (!dataRows.length) throw new Error('הקובץ ריק');
 
   // מיפוי עמודות (לפי סדר הקובץ — ח לתשפז.xlsx)
   // 0:מספר זהות | 1:משפחה | 2:פרטי | 3:תא' לידה | 4:סמל מוסד | 5:שם מוסד |
   // 6:כיתה | 7:מקבילה | 8:ישוב מגורים | 9:רחוב | 10:בית | 11:דירה |
   // 12:זהות אב | 13:שם אב | 14:נייד אב | 15:זהות אם | 16:שם אם | 17:נייד אם
-  const students = dataRows.map(r => ({
-    national_id: _normDigits(r[0]),
+  const allStudents = dataRows.map(r => ({
+    national_id: _normNid(r[0]),
     family_name: _normStr(r[1]),
     first_name: _normStr(r[2]),
     school_code: _normStr(r[4]),
@@ -13988,6 +14078,14 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     mother_name: _normStr(r[16]),
     mother_phone: _normPhone(r[17]),
   })).filter(s => s.national_id && s.national_id.length >= 6);
+
+  // ת.ז. שחוזרת פעמיים בקובץ — נשארת השורה הראשונה (אחרת ההכנסה למסד נכשלת באמצע)
+  const seenNid = new Set();
+  let dupCount = 0;
+  const students = allStudents.filter(s => {
+    if (seenNid.has(s.national_id)) { dupCount++; return false; }
+    seenNid.add(s.national_id); return true;
+  });
 
   // מפתח מוסד — סמל מוסד בלבד. אם אין סמל, נופלים לשם.
   const schoolKey = (code, name) => code ? `code:${code}` : `name:${name || ''}`;
@@ -14020,6 +14118,7 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
       `  • כל הרישומים, השיבוצים, ההערות והאחים שלהן\n\n` +
       `ויטענו מהקובץ:\n` +
       `  • ${students.length} תלמידות חדשות\n` +
+      (dupCount ? `  • ${dupCount} שורות כפולות בקובץ (אותה ת.ז.) — נלקחת הראשונה\n` : '') +
       `  • ${newSchools.length} מוסדות חדשים (עם "חסר קטגוריה", gender ריק)\n\n` +
       `⚠️ אין אפשרות לבטל. המשך?`;
   } else {
@@ -14028,7 +14127,8 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
     msg = `📘 ${filename}\n\n` +
       `📊 ${students.length} תלמידות בקובץ\n` +
       `  • ${newGirls} חדשות יתווספו\n` +
-      `  • ${updGirls} קיימות יתעדכנו (פרטי בסיס בלבד)\n` +
+      `  • ${updGirls} קיימות יתעדכנו (פרטי בסיס בלבד; תא ריק בקובץ לא מוחק ערך קיים)\n` +
+      (dupCount ? `  • ${dupCount} שורות כפולות בקובץ (אותה ת.ז.) — נלקחת הראשונה\n` : '') +
       `  • ${newSchools.length} מוסדות חדשים (עם "חסר קטגוריה", gender ריק)\n\n` +
       `רישומים / שיבוצים / הערות — לא ייגעו. להמשיך?`;
   }
@@ -14039,38 +14139,28 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
 
   toast('טוען... המתן');
 
-  // אם מצב "החלפה" — מחיקה של נתוני העונה הנוכחית בלבד (לא שאר העונות!)
-  if (mode === 'replace') {
-    // סדר FK: siblings + placements + registrations → girls
-    let err;
-    ({ error: err } = await sb.from('siblings').delete().eq('season_id', CURRENT_SEASON_ID));
-    if (err) { toast('שגיאה במחיקת אחים: ' + err.message, 'warn'); return; }
-    ({ error: err } = await sb.from('placements').delete().eq('season_id', CURRENT_SEASON_ID));
-    if (err) { toast('שגיאה במחיקת שיבוצים: ' + err.message, 'warn'); return; }
-    ({ error: err } = await sb.from('registrations').delete().eq('season_id', CURRENT_SEASON_ID));
-    if (err) { toast('שגיאה במחיקת רישומים: ' + err.message, 'warn'); return; }
-    ({ error: err } = await sb.from('girls').delete().eq('season_id', CURRENT_SEASON_ID));
-    if (err) { toast('שגיאה במחיקת תלמידות: ' + err.message, 'warn'); return; }
-    // אחרי מחיקה — girlMap ריק
-    Object.keys(girlMap).forEach(k => delete girlMap[k]);
-  }
+  // במצב "החלפה" — הישנות נמחקות רק אחרי שהחדשות נכנסו בהצלחה (אחרת כשל באמצע = עונה ריקה).
+  // המחיקה לפי מזהי הבנות שהיו קיימות לפני הטעינה; רישומים/שיבוצים/אחים נמחקים איתן (FK cascade).
+  const oldGirlIds = mode === 'replace' ? (existingGirls || []).map(g => g.id) : [];
+  if (mode === 'replace') Object.keys(girlMap).forEach(k => delete girlMap[k]);  // הכל נכנס כחדש
 
   // 1. מוסדות חדשים
   if (newSchools.length) {
     const { data: inserted, error } = await sb.from('source_schools').insert(newSchools).select();
-    if (error) { toast('שגיאה בהוספת מוסדות: ' + error.message, 'warn'); return; }
+    if (error) throw new Error('שגיאה בהוספת מוסדות: ' + error.message);
     inserted.forEach(s => { schoolMap[schoolKey(s.institution_code, s.name)] = s.id; });
   }
 
-  // 2. תלמידות — INSERT לחדשות, UPDATE רק שדות בקובץ לקיימות
+  // 2. תלמידות — INSERT לחדשות; לקיימות UPDATE של השדות שיש להם ערך בקובץ בלבד
+  //    (תא ריק בקובץ לא מוחק טלפון/כתובת שתוקנו ידנית במערכת)
   const toInsert = [], toUpdate = [];
   students.forEach(s => {
     const sid = schoolMap[schoolKey(s.school_code, s.school_name)] || null;
-    const baseFields = {
-      family_name: s.family_name || '—',
-      first_name: s.first_name || '—',
+    const fromFile = {
+      family_name: s.family_name,
+      first_name: s.first_name,
       source_school_id: sid,
-      city: s.city || null,
+      city: s.city,
       address_street: s.address_street,
       address_number: s.address_number,
       father_national_id: s.father_national_id,
@@ -14081,28 +14171,57 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
       mother_phone: s.mother_phone,
     };
     if (girlMap[s.national_id]) {
-      toUpdate.push({ id: girlMap[s.national_id], ...baseFields });
+      const upd = {};
+      Object.entries(fromFile).forEach(([k, v]) => { if (v != null && v !== '') upd[k] = v; });
+      if (Object.keys(upd).length) toUpdate.push({ id: girlMap[s.national_id], ...upd });
     } else {
-      toInsert.push({ national_id: s.national_id, ...baseFields, season_id: CURRENT_SEASON_ID });
+      Object.keys(fromFile).forEach(k => { if (fromFile[k] === '') fromFile[k] = null; });
+      toInsert.push({
+        national_id: s.national_id, ...fromFile,
+        family_name: fromFile.family_name || '—', first_name: fromFile.first_name || '—',
+        season_id: CURRENT_SEASON_ID,
+      });
     }
   });
 
   // INSERT בפעימות
   const BATCH = 200;
+  let insertedCount = 0;
   for (let i = 0; i < toInsert.length; i += BATCH) {
     const batch = toInsert.slice(i, i + BATCH);
     const { error } = await sb.from('girls').insert(batch);
-    if (error) { toast('שגיאה בהוספה: ' + error.message, 'warn'); console.error(error); return; }
+    if (error) {
+      console.error(error);
+      const hint = mode === 'replace'
+        ? ' הנתונים הישנים לא נמחקו. יש לבדוק את הקובץ, למחוק ידנית את מה שנוסף אם צריך, ולהריץ שוב.'
+        : ' אפשר להריץ את הטעינה שוב — מה שכבר נוסף רק יתעדכן.';
+      throw new Error(`שגיאה בהוספה אחרי ${insertedCount} מתוך ${toInsert.length}: ${error.message}.${hint}`);
+    }
+    insertedCount += batch.length;
   }
 
   // UPDATE בלולאה (פר רשומה — כל אחת ערכים שונים)
   for (let i = 0; i < toUpdate.length; i++) {
     const { id, ...fields } = toUpdate[i];
     const { error } = await sb.from('girls').update(fields).eq('id', id);
-    if (error) { toast(`שגיאה בעדכון (רשומה ${i+1}): ` + error.message, 'warn'); console.error(error); return; }
+    if (error) { console.error(error); throw new Error(`שגיאה בעדכון (רשומה ${i+1} מתוך ${toUpdate.length}): ${error.message}. אפשר להריץ שוב.`); }
   }
 
-  toast(`✓ ${toInsert.length} נוספו, ${toUpdate.length} עודכנו, ${newSchools.length} מוסדות חדשים`);
+  // 3. "החלפה": עכשיו, אחרי שהכל נכנס — מחיקת הבנות הישנות לפי מזהה (בפעימות)
+  let deletedOld = 0;
+  for (let i = 0; i < oldGirlIds.length; i += BATCH) {
+    const chunk = oldGirlIds.slice(i, i + BATCH);
+    const { error } = await sb.from('girls').delete().in('id', chunk);
+    if (error) {
+      console.error(error);
+      throw new Error(`החדשות נטענו, אבל מחיקת הישנות נעצרה אחרי ${deletedOld} מתוך ${oldGirlIds.length}: ${error.message}. ` +
+        `כרגע יש כפילויות — יש להריץ שוב "החלף" עם אותו קובץ, או למחוק ידנית.`);
+    }
+    deletedOld += chunk.length;
+  }
+
+  toast(`✓ ${toInsert.length} נוספו, ${toUpdate.length} עודכנו, ${newSchools.length} מוסדות חדשים` +
+    (deletedOld ? `, ${deletedOld} ישנות נמחקו` : ''));
   closeModal();
   setTimeout(() => location.reload(), 1500);
 }
@@ -14139,7 +14258,7 @@ async function processLoadSiblings(rows, filename) {
 
   const map = new Map();  // national_id → text
   dataRows.forEach(r => {
-    const nid = _normDigits(r[0]);
+    const nid = _normNid(r[0]);
     const text = _normStr(r[14]);
     if (nid && text) map.set(nid, text);
   });
@@ -14166,6 +14285,7 @@ async function processLoadSiblings(rows, filename) {
     sibs.forEach(s => {
       allSiblings.push({
         girl_id: girlId,
+        season_id: CURRENT_SEASON_ID,
         institution_code: s.institution_code,
         institution_name: s.institution_name,
         sibling_name: s.sibling_name,
