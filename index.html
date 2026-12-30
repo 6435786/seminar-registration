@@ -3045,7 +3045,10 @@ async function startEdit(td, gid) {
     return;
   }
 
-  const originalValue = row[key] ?? '';
+  // "יסודי" נערך לפי מזהה המוסד (שמות יכולים לחזור עם סמל שונה)
+  const originalValue = col.edit.type === 'source_school'
+    ? String(row.source_school_id ?? '')
+    : (row[key] ?? '');
 
   // יצירת ה־control
   let control;
@@ -3064,12 +3067,11 @@ async function startEdit(td, gid) {
     control = document.createElement('select');
     // שתי קבוצות: יסודיים (מהמערכות) למעלה, שאר המוסדות למטה — כל אחת לפי א"ב
     const { elem, rest } = _schoolGroups();
-    const elemNames = [...new Set(elem.map(s => s.name))];
-    const restNames = [...new Set(rest.map(s => s.name))].filter(n => !elemNames.includes(n));
-    const opt = n => `<option value="${_esc(n)}" ${n===originalValue?'selected':''}>${_esc(n)}</option>`;
+    // כל מוסד בשורה נפרדת עם הסמל — גם כששמות זהים
+    const opt = s => `<option value="${s.id}" ${String(s.id)===originalValue?'selected':''}>${_esc(_schoolLabel(s.id))}</option>`;
     control.innerHTML = '<option value=""></option>'
-      + `<optgroup label="יסודיים">${elemNames.map(opt).join('')}</optgroup>`
-      + (restNames.length ? `<optgroup label="שאר המוסדות">${restNames.map(opt).join('')}</optgroup>` : '');
+      + `<optgroup label="יסודיים">${elem.map(opt).join('')}</optgroup>`
+      + (rest.length ? `<optgroup label="שאר המוסדות">${rest.map(opt).join('')}</optgroup>` : '');
   } else {
     control = document.createElement('input');
     control.type = 'text';
@@ -3120,22 +3122,24 @@ async function _finishCurrent(commit) {
   td.innerHTML = `<span class="save-indicator saving">⏳</span>${renderCell(col, row)}`;
   try {
     await saveEdit(row, col, newValue);
+    // ביומן ובביטול — "יסודי" מוצג כשם (סמל), לא כמזהה
+    const _lbl = v => col.edit.type === 'source_school' ? (_schoolLabel(v) || null) : v;
     // audit log
     await auditLog(col.edit.table || 'girls', row.id, 'update',
-      { [col.key]: originalValue }, { [col.key]: newValue });
+      { [col.key]: _lbl(originalValue) }, { [col.key]: _lbl(newValue) });
 
     // undo/redo
     const girlId = row.id;
     const oldVal = originalValue;
     const newVal = newValue;
     pushUndo({
-      description: `${col.label}: "${oldVal || ''}" → "${newVal || ''}"`,
+      description: `${col.label}: "${_lbl(oldVal) || ''}" → "${_lbl(newVal) || ''}"`,
       undo: async () => {
         const freshRow = ROWS.find(r => r.id === girlId);
         if (freshRow) {
           await saveEdit(freshRow, col, oldVal);
           await auditLog(col.edit.table || 'girls', girlId, 'undo',
-            { [col.key]: newVal }, { [col.key]: oldVal });
+            { [col.key]: _lbl(newVal) }, { [col.key]: _lbl(oldVal) });
         }
       },
       redo: async () => {
@@ -3143,7 +3147,7 @@ async function _finishCurrent(commit) {
         if (freshRow) {
           await saveEdit(freshRow, col, newVal);
           await auditLog(col.edit.table || 'girls', girlId, 'update',
-            { [col.key]: oldVal }, { [col.key]: newVal });
+            { [col.key]: _lbl(oldVal) }, { [col.key]: _lbl(newVal) });
         }
       },
     });
@@ -3173,14 +3177,24 @@ function _schoolGroups() {
     rest: all.filter(s => !s.is_elementary).sort(byName),
   };
 }
+// תווית מוסד לפי מזהה: "שם (סמל)"
+function _schoolLabel(id) {
+  if (id == null || id === '') return '';
+  const s = (DATA.source_schools || []).find(x => String(x.id) === String(id));
+  if (!s) return String(id);
+  return s.institution_code ? `${s.name} (${s.institution_code})` : s.name;
+}
 
 async function saveEdit(row, col, newValue) {
   const e = col.edit;
   // עריכת "יסודי" — לוקח שם מוסד ומחליף source_school_id
   if (e.type === 'source_school') {
-    // שם כפול? עדיפות למוסד יסודי
-    const school = DATA.source_schools.find(s => s.name === newValue && s.is_elementary)
-                || DATA.source_schools.find(s => s.name === newValue);
+    // הערך הוא מזהה מוסד. (תאימות: אם הגיע שם — עדיפות ליסודי)
+    const v = newValue == null ? '' : String(newValue);
+    const school = /^\d+$/.test(v)
+      ? DATA.source_schools.find(s => s.id === Number(v))
+      : (DATA.source_schools.find(s => s.name === v && s.is_elementary)
+         || DATA.source_schools.find(s => s.name === v));
     const school_id = school ? school.id : null;
     const { data, error } = await sb.from('girls').update({ source_school_id: school_id }).eq('id', row.id).select();
     if (error) throw error;
