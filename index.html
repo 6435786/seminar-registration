@@ -3948,11 +3948,70 @@ function renderOnlineUsersBox(container) {
 }
 
 // הרשמה ל־Realtime: כל שינוי בטבלאות מרענן את הנתונים
+// ---- Realtime: רענון נקודתי במקום טעינה מלאה (אודיט #13) ----
+// כל שינוי (גם שלי — "הד עצמי") היה טוען מחדש 6 טבלאות. עכשיו: לכל בת שהשתנתה
+// שולפים רק אותה (refreshRow), ומציירים מחדש רק אם הנתונים שלה באמת השתנו.
+// שינוי שלי כבר מוצג → אין שינוי → אין ציור. טעינה מלאה נשארת רק כרשת ביטחון:
+// מחיקה, אחים, בת שלא קיימת אצלי (נוספה ע"י אחר), או גל גדול של שינויים (ייבוא).
+function _rtGirlSnapshot(gid) {
+  const byId = (a, b) => a.id - b.id;
+  return JSON.stringify([
+    (DATA.girls || []).find(g => g.id === gid) || null,
+    (DATA.registrations || []).filter(r => r.girl_id === gid).sort(byId),
+    (DATA.placements || []).filter(p => p.girl_id === gid).sort(byId),
+  ]);
+}
+function _rtAfterPartialRefresh() {
+  updateStats();
+  applyFilters();
+  if (document.body.classList.contains('view-dashboard')) { DASH.data = VIEW.slice(); renderDashboard(); }
+  if (document.body.classList.contains('view-kanban')) renderKanban();
+}
+const RT_STATS = { events: 0, partial: 0, full: 0, rendered: 0, skippedSame: 0 };  // לבדיקה מהקונסול
+
 function subscribeRealtime() {
   let reloadTimer = null;
-  const schedule = () => {
+  const pendingGirls = new Set();
+  let needFull = false;
+  const flush = async () => {
+    // באמצע עריכת תא — לא לצייר מחדש (זה היה מוחק את העורך); לנסות שוב עוד רגע
+    if (typeof _editing !== 'undefined' && _editing) { reloadTimer = setTimeout(flush, 1500); return; }
+    const ids = [...pendingGirls];
+    pendingGirls.clear();
+    const full = needFull || ids.length > 15;
+    needFull = false;
+    try {
+      if (full || ids.some(gid => !ROWS.some(r => r.id === gid))) {
+        RT_STATS.full++;
+        await reloadData();
+        return;
+      }
+      let changed = false;
+      for (const gid of ids) {
+        const before = _rtGirlSnapshot(gid);
+        await refreshRow(gid);
+        RT_STATS.partial++;
+        if (_rtGirlSnapshot(gid) !== before) changed = true; else RT_STATS.skippedSame++;
+      }
+      if (changed) { RT_STATS.rendered++; _rtAfterPartialRefresh(); }
+    } catch (e) {
+      console.warn('realtime partial refresh failed — full reload', e);
+      RT_STATS.full++;
+      await reloadData();
+    }
+  };
+  const schedule = (payload) => {
+    RT_STATS.events++;
+    const table = payload && payload.table;
+    const isDelete = payload && payload.eventType === 'DELETE';
+    const rec = (payload && payload.new && Object.keys(payload.new).length) ? payload.new : ((payload && payload.old) || {});
+    // שינוי בעונה אחרת — לא רלוונטי למסך הנוכחי
+    if (!isDelete && rec.season_id != null && CURRENT_SEASON_ID && rec.season_id !== CURRENT_SEASON_ID) return;
+    const gid = table === 'girls' ? rec.id : rec.girl_id;
+    if (isDelete || table === 'siblings' || gid == null) needFull = true;
+    else pendingGirls.add(gid);
     clearTimeout(reloadTimer);
-    reloadTimer = setTimeout(() => reloadData(), 800);  // debounce
+    reloadTimer = setTimeout(flush, 800);  // debounce
   };
   sb.channel('data-changes')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'girls' }, schedule)
