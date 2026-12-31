@@ -47,15 +47,7 @@ async function openCommitteeReport() {
 }
 
 function _rep_renderModal() {
-  document.getElementById('rep_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'rep_scrim';
-  scrim.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:2400;display:flex;align-items:center;justify-content:center;padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.id = 'rep_pop';
-  pop.style.cssText = 'background:white;border-radius:14px;box-shadow:0 16px 50px rgba(0,0,0,0.3);max-width:680px;width:100%;max-height:92vh;display:flex;flex-direction:column;';
+  const { scrim, pop } = openPopup('rep_scrim', { width: 680, maxHeight: '92vh', zIndex: 2400, popId: 'rep_pop' });
   pop.innerHTML = `
     <div style="padding:12px 18px;border-bottom:1px solid var(--border);background:linear-gradient(to bottom,#f8fafc,white);display:flex;align-items:center;gap:10px;">
       <div style="font-size:22px;">📄</div>
@@ -71,8 +63,6 @@ function _rep_renderModal() {
       <button class="apply-big" onclick="_rep_generate('download')" style="flex:1;">📄 הורד PDF</button>
     </div>
   `;
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
   _rep_renderBody();
 }
 
@@ -208,14 +198,7 @@ function _rep_openOrderPopover(idx) {
   });
   const values = [...valuesSet].sort((a, b) => HE_CMP(a, b));
 
-  document.getElementById('rep_order_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'rep_order_scrim';
-  scrim.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:2500;display:flex;align-items:center;justify-content:center;padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white;border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,0.25);max-width:420px;width:100%;max-height:80vh;display:flex;flex-direction:column;';
+  const { scrim, pop } = openPopup('rep_order_scrim', { width: 420, maxHeight: '80vh' });
 
   const catLabel = (REPORT_SORT_CATEGORIES.find(c => c.value === cat) || {}).label || cat;
 
@@ -250,8 +233,6 @@ function _rep_openOrderPopover(idx) {
       <button class="apply-big" onclick="document.getElementById('rep_order_scrim').remove();" style="flex:1;">סיום</button>
     </div>
   `;
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
 
   // expose for re-render
   pop._refresh = () => {

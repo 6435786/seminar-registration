@@ -1565,3 +1565,11 @@
       font-size: 12px !important;
     }
   }
+
+/* חלון קופץ אחיד (openPopup ב-core.js) */
+.popup-scrim { position:fixed; inset:0; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; padding:20px; }
+.popup-box { background:#fff; border-radius:12px; box-shadow:0 16px 40px rgba(0,0,0,0.25); width:100%; display:flex; flex-direction:column; overflow:hidden; }
+/* גיליון תחתון לנייד (_openBottomSheet ב-table.js) */
+.sheet-scrim { position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:1499; }
+.sheet-box { position:fixed; bottom:0; left:0; right:0; z-index:1500; background:#fff; border-radius:14px 14px 0 0; padding:12px; box-shadow:0 -8px 24px rgba(0,0,0,0.2); max-height:85vh; overflow-y:auto; }
+.sheet-handle { height:4px; width:50px; background:#cbd5e1; border-radius:2px; margin:0 auto 12px; }

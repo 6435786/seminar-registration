@@ -2,14 +2,7 @@
 // הוספת תבנית חדשה — popup ייעודי (slug + שם + סוג נמען)
 // ============================================================
 function _addTemplatePopup() {
-  document.getElementById('add_tpl_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'add_tpl_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:2500; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:12px; padding:18px 22px; box-shadow:0 16px 40px rgba(0,0,0,0.25); max-width:480px; width:100%;';
+  const { scrim, pop } = openPopup('add_tpl_scrim', { width: 480, padding: '18px 22px' });
   pop.innerHTML = `
     <div style="font-weight:700; color:var(--deep); font-size:17px; margin-bottom:14px;">+ תבנית מכתב חדשה</div>
     <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:var(--deep);">שם תצוגה *</label>
@@ -36,8 +29,6 @@ function _addTemplatePopup() {
       💡 אחרי היצירה, יש להעלות את קובץ ה־.docx של התבנית (לחיצה על 📤 בשורה).
     </div>
   `;
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
 
   // auto-generate slug from name as user types
   const nameInp = document.getElementById('tpl_name');
@@ -392,14 +383,7 @@ async function openTemplateEditor(templateId) {
   }
 
   // בניית המודל
-  document.getElementById('tpl_editor_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'tpl_editor_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:2500; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) confirmClose(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:12px; padding:0; box-shadow:0 16px 40px rgba(0,0,0,0.25); max-width:980px; width:100%; max-height:92vh; display:flex; flex-direction:column;';
+  const { scrim, pop } = openPopup('tpl_editor_scrim', { width: 980, maxHeight: '92vh', onBackdrop: () => confirmClose() });
 
   // כותרת + רשימת placeholders
   const placeholders = TEMPLATE_PLACEHOLDERS[slug] || [];
@@ -482,8 +466,6 @@ async function openTemplateEditor(templateId) {
   }
 
   // חייבים להכניס ל־DOM לפני שמחפשים אלמנטים ב־getElementById
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
 
   document.getElementById('tpl_editor_cancel').onclick = confirmClose;
   document.getElementById('tpl_editor_save').onclick = async () => {
@@ -677,18 +659,7 @@ async function openEmailComposer() {
 }
 
 function _ec_renderModal() {
-  document.getElementById('ec_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'ec_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:2400; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) _ec_confirmClose(); };
-
-  const pop = document.createElement('div');
-  pop.id = 'ec_pop';
-  pop.style.cssText = 'background:white; border-radius:14px; box-shadow:0 16px 50px rgba(0,0,0,0.3); max-width:920px; width:100%; max-height:92vh; display:flex; flex-direction:column;';
-
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
+  openPopup('ec_scrim', { width: 920, maxHeight: '92vh', zIndex: 2400, popId: 'ec_pop', onBackdrop: () => _ec_confirmClose() });
   return _ec_renderStep();
 }
 
@@ -703,7 +674,7 @@ function _ec_lock(on, text) {
     pop.style.position = 'relative';
     ov = document.createElement('div');
     ov.id = 'ec_lock_overlay';
-    ov.style.cssText = 'position:absolute; inset:0; background:rgba(255,255,255,0.82); z-index:5; display:flex; align-items:center; justify-content:center; border-radius:14px; cursor:wait;';
+    ov.style.cssText = 'position:absolute; inset:0; background:rgba(255,255,255,0.82); z-index:5; display:flex; align-items:center; justify-content:center; border-radius:12px; cursor:wait;';
     ov.innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:18px 28px; font-size:15px; font-weight:600; color:var(--deep); box-shadow:0 6px 24px rgba(0,0,0,0.12);"><span id="ec_lock_text"></span><div style="font-size:12px; font-weight:400; color:var(--muted); margin-top:6px;">אל תסגור את החלון עד לסיום</div></div>';
     pop.appendChild(ov);
   }
@@ -749,14 +720,7 @@ function _ec_stepHeader() {
 
 // =============== Send history ===============
 async function _ec_openHistory() {
-  document.getElementById('ec_hist_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'ec_hist_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:2500; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:14px; box-shadow:0 16px 50px rgba(0,0,0,0.3); max-width:900px; width:100%; max-height:88vh; display:flex; flex-direction:column;';
+  const { scrim, pop } = openPopup('ec_hist_scrim', { width: 900, maxHeight: '88vh' });
   pop.innerHTML = `
     <div style="padding:14px 22px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
       <div style="font-size:20px;">📋</div>
@@ -776,8 +740,6 @@ async function _ec_openHistory() {
       <div style="color:var(--muted); text-align:center; padding:30px;">טוען...</div>
     </div>
   `;
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
 
   // טען את הלוג + שמות התבניות (להצגה עברית במקום slug טכני)
   const [logRes, tplRes] = await Promise.all([
@@ -2043,18 +2005,10 @@ async function _ec_openCcPicker()  { return _ec_openContactPicker('cc'); }
 async function _ec_openBccPicker() { return _ec_openContactPicker('bcc'); }
 async function _ec_openContactPicker(kind) {
   const P = _EC_PICKER[kind];
-  document.getElementById('ec_contact_picker_scrim')?.remove();
   const { data, error } = await sb.from('contacts').select('*').eq('is_active', true).order('name');
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
   const contacts = data || [];
-
-  const scrim = document.createElement('div');
-  scrim.id = 'ec_contact_picker_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:2600; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:12px; box-shadow:0 12px 36px rgba(0,0,0,0.3); max-width:600px; width:100%; max-height:80vh; display:flex; flex-direction:column;';
+  const { scrim, pop } = openPopup('ec_contact_picker_scrim', { width: 600, maxHeight: '80vh', zIndex: 2600 });
 
   const picked = new Set(EC_STATE[P.stateKey].map(c => c.id));
 
@@ -2105,8 +2059,6 @@ async function _ec_openContactPicker(kind) {
       P.render();
     };
   }
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
   render();
 }
 
@@ -2918,58 +2870,24 @@ function drawCenteredRTL(pdf, text, centerX, y, opts = {}) {
 }
 // ציור פסקה עם wrap; מחזיר את ה־y אחרי הפסקה
 function drawWrappedRTL(pdf, text, rightX, leftX, y, opts = {}) {
-  pdf.setFont('David', opts.bold ? 'bold' : 'normal');
-  pdf.setFontSize(opts.size || 11);
-  const maxW = rightX - leftX;
-  const lineH = opts.lineHeight || ((opts.size || 11) * 0.45);
-  const justify = opts.justify !== false;
-  // פיצול תחילה לפי שבירת שורה ידנית (\n) — כל פסקה כזו מטופלת בנפרד,
-  // והשורה האחרונה שלה מיושרת לימין (גם אם אינה האחרונה של הטקסט כולו).
-  const paragraphs = (text || '').split(/\r?\n/);
-  for (const para of paragraphs) {
-    const lines = pdf.splitTextToSize(para, maxW);
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const isLast = (i === lines.length - 1);
-      const words = line.split(/\s+/).filter(w => w);
-      const lineHasHebrew = HAS_HEBREW.test(line);
-      if (!justify || isLast || words.length < 2 || !lineHasHebrew) {
-        // שורה עברית/מעורבת — מיושרת לימין דרך bidi. שורה רק LTR — כמו שהיא.
-        pdf.text(lineHasHebrew ? '‏' + bidi(line) : line, rightX, y, { align: 'right' });
-      } else {
-        const widths = words.map(w => pdf.getTextWidth(w));
-        const totalW = widths.reduce((a, b) => a + b, 0);
-        const gap = (maxW - totalW) / (words.length - 1);
-        let x = rightX;
-        for (let j = 0; j < words.length; j++) {
-          const w = words[j];
-          pdf.text(HAS_HEBREW.test(w) ? '‏' + bidi(w) : w, x, y, { align: 'right' });
-          x -= widths[j] + gap;
-        }
-      }
-      y += lineH;
-    }
-  }
-  return y;
+  // אותו ציור כמו drawWrappedRTL_paginated, בלי מעבר עמוד
+  return drawWrappedRTL_paginated(pdf, text, rightX, leftX, y, opts, null);
 }
 
 // ציור טבלת בנות (לסמינר)
 // טבלת תלמידות עם תמיכה ברב־עמוד (auto page break + redraw header on each page).
 // onNewPage: callback אופציונלי שיוצר עמוד חדש עם הניירת (כותרת חוזרת)
 //            ומחזיר את ה־y ההתחלתי לעמוד החדש.
-function drawStudentsTable(pdf, girls, startY, opts = {}) {
+// טבלת תלמידות ב-PDF, משותפת למכתב לסמינר ולמכתב למוסד יסודי. spec: רוחבי עמודות, כותרות, ערכי שורה, אילו עמודות עבריות.
+// PDF מצייר עמודות משמאל לימין, לכן index 0 = הקצה השמאלי. תמיכה ברב-עמוד: onNewPage() יוצר עמוד חדש ומחזיר y התחלתי.
+function _drawLetterTable(pdf, girls, startY, opts, spec) {
   const tableW = 178;  // מ"מ
   const leftX = (210 - tableW) / 2;
-  // PDF צייר עמודות LEFT→RIGHT. סדר התצוגה הויזואלית (מימין לשמאל לקורא):
-  // מס' | מספר זהות | שם משפחה | שם פרטי | מוסד
-  // לכן index 0 = הקצה השמאלי (מוסד), index 4 = הקצה הימני (מס')
-  const colsW   = [54,      36,          40,           36,           12];
-  const headers = ['מוסד', 'שם פרטי', 'שם משפחה', 'מספר זהות', 'מס\''];
+  const { colsW, headers, isHebCol, values } = spec;
   const rowH = 7;
   const headH = 8;
   const PAGE_BOTTOM = 251;  // מ"מ — אזור בטוח, מעל פוטר הניירת (~25 בנות/עמוד)
-
-  const onNewPage = opts.onNewPage;  // () => yNew  (אופציונלי)
+  const onNewPage = opts.onNewPage;
 
   function drawHeader(yTop) {
     pdf.setFont('David', 'bold');
@@ -2988,10 +2906,8 @@ function drawStudentsTable(pdf, girls, startY, opts = {}) {
     return yTop + headH;
   }
 
-  // התחל את הטבלה
   let pageTopY = startY;          // הקצה העליון של הטבלה בעמוד הנוכחי
   let y = drawHeader(startY);
-
   pdf.setFont('David', 'normal');
   pdf.setFontSize(10.5);
   // מיון אלפבתי לפי שם משפחה ואז שם פרטי (עברית)
@@ -3013,10 +2929,8 @@ function drawStudentsTable(pdf, girls, startY, opts = {}) {
   for (let r = 0; r < rows.length; r++) {
     // page break: אם השורה הבאה תגלוש מעבר לאזור הבטוח — סגור את הטבלה ופתח עמוד חדש
     if (y + rowH > PAGE_BOTTOM && onNewPage) {
-      // סגירת הטבלה בעמוד הנוכחי
       pdf.line(leftX, y, leftX + tableW, y);
       pdf.rect(leftX, pageTopY, tableW, y - pageTopY);
-      // פתיחת עמוד חדש עם ניירת + כותרת המשך
       const newY = onNewPage();
       pageTopY = newY;
       y = drawHeader(newY);
@@ -3026,24 +2940,31 @@ function drawStudentsTable(pdf, girls, startY, opts = {}) {
     const g = rows[r];
     pdf.line(leftX, y, leftX + tableW, y);
     let cx = leftX;
-    // אותו סדר כמו headers: [מוסד, שם פרטי, שם משפחה, מספר זהות, מס']
-    const values = [g.source_school || '', g.first_name || '', g.family_name || '', g.national_id || '', String(r + 1)];
-    // עברית — bidi. מספרים (ת.ז + מס') — בלי bidi.
-    const isHebCol = [true, true, true, false, false];
+    const vals = values(g, r);
     for (let c = 0; c < colsW.length; c++) {
       const w = colsW[c];
       if (c < colsW.length - 1) pdf.line(cx + w, y, cx + w, y + rowH);
-      const v = values[c];
+      const v = vals[c];
+      // עברית — bidi. מספרים (ת.ז + מס') — בלי bidi.
       if (isHebCol[c]) pdf.text(bidi(v), cx + w / 2, y + 5, { align: 'center' });
       else             pdf.text(v,       cx + w / 2, y + 5, { align: 'center' });
       cx += w;
     }
     y += rowH;
   }
-  // סגירה סופית
   pdf.line(leftX, y, leftX + tableW, y);
   pdf.rect(leftX, pageTopY, tableW, y - pageTopY);
   return y;
+}
+
+// טבלה למכתב לסמינר: מס' | מספר זהות | שם משפחה | שם פרטי | מוסד (מימין לשמאל לקורא)
+function drawStudentsTable(pdf, girls, startY, opts = {}) {
+  return _drawLetterTable(pdf, girls, startY, opts, {
+    colsW:    [54,      36,          40,           36,           12],
+    headers:  ['מוסד', 'שם פרטי', 'שם משפחה', 'מספר זהות', 'מס\''],
+    isHebCol: [true, true, true, false, false],
+    values:   (g, r) => [g.source_school || '', g.first_name || '', g.family_name || '', g.national_id || '', String(r + 1)],
+  });
 }
 
 // ============================================================
@@ -3400,80 +3321,14 @@ function drawSchoolGirlsListPage(pdf, data, addLetterheadPage) {
 
 // טבלת בוגרות למכתב מוסד יסודי — עמודות: סמינר שובצה | שם פרטי | שם משפחה | מס'
 // (מקביל ל-drawStudentsTable, אך מציג את הסמינר במקום מוסד, וללא ת.ז)
+// טבלה למכתב למוסד יסודי: מס' | שם משפחה | שם פרטי | סמינר שובצה
 function drawSchoolGirlsTable(pdf, girls, startY, opts = {}) {
-  const tableW = 178;
-  const leftX = (210 - tableW) / 2;
-  // index 0 = הקצה השמאלי (סמינר), index 3 = הקצה הימני (מס')
-  const colsW   = [78,            42,          46,           12];
-  const headers = ['סמינר שובצה', 'שם פרטי', 'שם משפחה', 'מס\''];
-  const rowH = 7, headH = 8;
-  const PAGE_BOTTOM = 251;
-  const onNewPage = opts.onNewPage;
-
-  function drawHeader(yTop) {
-    pdf.setFont('David', 'bold');
-    pdf.setFontSize(11);
-    pdf.setDrawColor(30, 58, 138);
-    pdf.setLineWidth(0.4);
-    pdf.setFillColor(219, 234, 254);
-    pdf.rect(leftX, yTop, tableW, headH, 'FD');
-    let x = leftX;
-    for (let c = 0; c < colsW.length; c++) {
-      const w = colsW[c];
-      if (c < colsW.length - 1) pdf.line(x + w, yTop, x + w, yTop + headH);
-      pdf.text(bidi(headers[c]), x + w / 2, yTop + 5.5, { align: 'center' });
-      x += w;
-    }
-    return yTop + headH;
-  }
-
-  let pageTopY = startY;
-  let y = drawHeader(startY);
-  pdf.setFont('David', 'normal');
-  pdf.setFontSize(10.5);
-  const rows = [...(girls || [])].sort((a, b) => {
-    const f = HE_CMP((a.family_name || ''), b.family_name || '');
-    if (f !== 0) return f;
-    return HE_CMP((a.first_name || ''), b.first_name || '');
+  return _drawLetterTable(pdf, girls, startY, opts, {
+    colsW:    [78,            42,          46,           12],
+    headers:  ['סמינר שובצה', 'שם פרטי', 'שם משפחה', 'מס\''],
+    isHebCol: [true, true, true, false],
+    values:   (g, r) => [g.placement_seminar || '', g.first_name || '', g.family_name || '', String(r + 1)],
   });
-
-  if (rows.length === 0) {
-    pdf.line(leftX, y, leftX + tableW, y);
-    pdf.text(bidi('אין תלמידות'), leftX + tableW / 2, y + 5.5, { align: 'center' });
-    y += rowH;
-    pdf.line(leftX, y, leftX + tableW, y);
-    pdf.rect(leftX, pageTopY, tableW, y - pageTopY);
-    return y;
-  }
-
-  for (let r = 0; r < rows.length; r++) {
-    if (y + rowH > PAGE_BOTTOM && onNewPage) {
-      pdf.line(leftX, y, leftX + tableW, y);
-      pdf.rect(leftX, pageTopY, tableW, y - pageTopY);
-      const newY = onNewPage();
-      pageTopY = newY;
-      y = drawHeader(newY);
-      pdf.setFont('David', 'normal');
-      pdf.setFontSize(10.5);
-    }
-    const g = rows[r];
-    pdf.line(leftX, y, leftX + tableW, y);
-    let cx = leftX;
-    const values = [g.placement_seminar || '', g.first_name || '', g.family_name || '', String(r + 1)];
-    const isHebCol = [true, true, true, false];
-    for (let c = 0; c < colsW.length; c++) {
-      const w = colsW[c];
-      if (c < colsW.length - 1) pdf.line(cx + w, y, cx + w, y + rowH);
-      const v = values[c];
-      if (isHebCol[c]) pdf.text(bidi(v), cx + w / 2, y + 5, { align: 'center' });
-      else             pdf.text(v,       cx + w / 2, y + 5, { align: 'center' });
-      cx += w;
-    }
-    y += rowH;
-  }
-  pdf.line(leftX, y, leftX + tableW, y);
-  pdf.rect(leftX, pageTopY, tableW, y - pageTopY);
-  return y;
 }
 
 // בונה את ה־HTML של המכתב לפי תבנית + נתונים  [נשמר לתאימות; לא בשימוש בגנרטור החדש]

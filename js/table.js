@@ -1278,14 +1278,8 @@ async function _bulkApply(girls, fn) {
 // פופאפ קטן לבחירת ערך — תומך גם בערך ריק
 function _bulkChoosePopup(title, options, allowEmpty) {
   return new Promise((resolve) => {
-    const existing = document.getElementById('bulk_choose_pop');
-    if (existing) { existing.remove(); document.getElementById('bulk_choose_scrim')?.remove(); }
-    const scrim = document.createElement('div');
-    scrim.id = 'bulk_choose_scrim';
-    scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:2100;';
-    const pop = document.createElement('div');
-    pop.id = 'bulk_choose_pop';
-    pop.style.cssText = 'position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:white; border-radius:12px; padding:18px; box-shadow:0 12px 32px rgba(0,0,0,0.25); z-index:2101; min-width:320px; max-width:90vw; max-height:80vh; overflow-y:auto;';
+    const { scrim, pop } = openPopup('bulk_choose_scrim', { width: 360, maxHeight: '80vh', zIndex: 2100, padding: '18px', scroll: true, popId: 'bulk_choose_pop',
+      onBackdrop: () => { scrim.remove(); resolve(null); } });
     pop.innerHTML = `
       <div style="font-weight:700; color:var(--deep); margin-bottom:12px; font-size:15px;">${title}</div>
       <select id="bulk_choose_select" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;">
@@ -1297,9 +1291,6 @@ function _bulkChoosePopup(title, options, allowEmpty) {
         <button class="cancel-btn" id="bulk_choose_cancel" style="flex:0 0 auto; padding:10px 16px;">ביטול</button>
       </div>
     `;
-    scrim.onclick = () => { pop.remove(); scrim.remove(); resolve(null); };
-    document.body.appendChild(scrim);
-    document.body.appendChild(pop);
     pop.querySelector('#bulk_choose_ok').onclick = () => {
       const v = pop.querySelector('#bulk_choose_select').value;
       pop.remove(); scrim.remove();
@@ -1316,6 +1307,22 @@ function _bulkChoosePopup(title, options, allowEmpty) {
 // Mobile UI — toolbar buttons
 // ============================================================
 function _mb(id) { return document.getElementById(id); }
+
+// גיליון תחתון לנייד (רקע + קופסה שעולה מלמטה). onClose: מה קורה בלחיצה על הרקע (ברירת מחדל: סגירה)
+function _openBottomSheet(id, html, opts = {}) {
+  const scrim = document.createElement('div');
+  scrim.id = id + '_scrim';
+  scrim.className = 'sheet-scrim';
+  const pop = document.createElement('div');
+  pop.id = id + '_pop';
+  pop.className = 'sheet-box';
+  pop.innerHTML = '<div class="sheet-handle"></div>' + html;
+  const close = () => { pop.remove(); scrim.remove(); };
+  scrim.onclick = () => (opts.onClose || close)();
+  document.body.appendChild(scrim);
+  document.body.appendChild(pop);
+  return { scrim, pop, close };
+}
 
 function setupMobileToolbar() {
   // הכפתורים עצמם מוגדרים עם onclick inline ב־HTML — אמין יותר
@@ -1352,14 +1359,7 @@ function openMobileViews() {
     `;
   };
 
-  const scrim = document.createElement('div');
-  scrim.id = 'mb_views_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:1499;';
-  const pop = document.createElement('div');
-  pop.id = 'mb_views_pop';
-  pop.style.cssText = 'position:fixed; bottom:0; left:0; right:0; z-index:1500; background:white; border-radius:14px 14px 0 0; padding:12px; box-shadow:0 -8px 24px rgba(0,0,0,0.2); max-height:85vh; overflow-y:auto;';
-  pop.innerHTML = `
-    <div style="height:4px; width:50px; background:#cbd5e1; border-radius:2px; margin:0 auto 12px;"></div>
+  const { scrim, pop } = _openBottomSheet('mb_views', `
     <div style="font-weight:700; color:var(--deep); margin-bottom:10px; font-size:15px;">🔖 תצוגות שמורות</div>
     <button class="mb-menu-row" id="mb_save_view_btn" style="background:#0284c7; color:white; border:0;">💾 שמור תצוגה נוכחית</button>
     ${myViews.length ? `
@@ -1372,10 +1372,7 @@ function openMobileViews() {
     ` : ''}
     ${!myViews.length && !sharedByOthers.length ? '<div style="color:var(--muted); font-size:12px; padding:8px; text-align:center;">אין תצוגות שמורות עדיין</div>' : ''}
     <button class="mb-menu-row mb-menu-cancel" style="margin-top:12px;">סגור</button>
-  `;
-  scrim.onclick = () => { pop.remove(); scrim.remove(); };
-  document.body.appendChild(scrim);
-  document.body.appendChild(pop);
+  `);
 
   pop.querySelector('#mb_save_view_btn').onclick = async () => {
     const name = prompt('שם התצוגה:');
@@ -1410,21 +1407,11 @@ function openMobileAdminMenu(e) {
   const existing = document.getElementById('mb_admin_pop');
   if (existing) { existing.remove(); document.getElementById('mb_admin_scrim')?.remove(); return; }
 
-  const scrim = document.createElement('div');
-  scrim.id = 'mb_admin_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:1499;';
-  const pop = document.createElement('div');
-  pop.id = 'mb_admin_pop';
-  pop.style.cssText = 'position:fixed; bottom:0; left:0; right:0; z-index:1500; background:white; border-radius:14px 14px 0 0; padding:12px; box-shadow:0 -8px 24px rgba(0,0,0,0.2); max-height:80vh; overflow-y:auto;';
-  pop.innerHTML = `
-    <div style="height:4px; width:50px; background:#cbd5e1; border-radius:2px; margin:0 auto 12px;"></div>
+  const { scrim, pop } = _openBottomSheet('mb_admin', `
     <div style="font-weight:700; color:var(--deep); margin-bottom:10px; font-size:15px; text-align:center;">⚙ ניהול</div>
     ${items.map((it, i) => `<button data-i="${i}" class="mb-menu-row">${it.label}</button>`).join('')}
     <button class="mb-menu-row mb-menu-cancel">סגור</button>
-  `;
-  scrim.onclick = () => { pop.remove(); scrim.remove(); };
-  document.body.appendChild(scrim);
-  document.body.appendChild(pop);
+  `);
 
   pop.querySelectorAll('.mb-menu-row[data-i]').forEach(btn => {
     btn.onclick = () => {
@@ -1443,24 +1430,14 @@ function openMobileFilters() {
   const existing = document.getElementById('mb_filters_pop');
   if (existing) { closeMobileFilters(); return; }
 
-  const scrim = document.createElement('div');
-  scrim.id = 'mb_filters_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:1499;';
-  const pop = document.createElement('div');
-  pop.id = 'mb_filters_pop';
-  pop.style.cssText = 'position:fixed; bottom:0; left:0; right:0; z-index:1500; background:white; border-radius:14px 14px 0 0; padding:12px; box-shadow:0 -8px 24px rgba(0,0,0,0.2); max-height:85vh; overflow-y:auto;';
-  pop.innerHTML = `
-    <div style="height:4px; width:50px; background:#cbd5e1; border-radius:2px; margin:0 auto 12px;"></div>
+  const { scrim, pop } = _openBottomSheet('mb_filters', `
     <div style="font-weight:700; color:var(--deep); margin-bottom:10px; font-size:15px; display:flex; justify-content:space-between; align-items:center;">
       <span>🔍 סינונים</span>
       <button class="mini-btn" id="mb_filters_reset_btn">איפוס</button>
     </div>
     <div id="mb_filters_holder"></div>
     <button class="mb-menu-row mb-menu-cancel" style="margin-top:14px;">סיים</button>
-  `;
-  scrim.onclick = () => closeMobileFilters();
-  document.body.appendChild(scrim);
-  document.body.appendChild(pop);
+  `, { onClose: closeMobileFilters });
 
   // הפעלת ה־body class שמאפשר את ה־filters להופיע
   document.body.classList.add('mobile-filters-open');

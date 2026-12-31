@@ -796,3 +796,30 @@ function _downloadXlsx({ rows, headers, sheet, filename, minW = 10, maxW = 60, f
   XLSX.utils.book_append_sheet(wb, ws, sheet.slice(0, 30));
   XLSX.writeFile(wb, filename, { bookType: 'xlsx', cellStyles: true });
 }
+
+// חלון קופץ אחיד: רקע כהה + קופסה ממורכזת (עיצוב ב-style.css: .popup-scrim / .popup-box).
+// onBackdrop: 'close' (ברירת מחדל) | 'none' | פונקציה (למשל אישור לפני סגירה). מחזיר { scrim, pop, close }.
+function openPopup(id, opts = {}) {
+  const { width = 480, maxHeight = '90vh', zIndex = 2500, padding = '', scroll = false, popId = '', onBackdrop = 'close' } = opts;
+  document.getElementById(id)?.remove();
+  const scrim = document.createElement('div');
+  scrim.id = id;
+  scrim.className = 'popup-scrim';
+  scrim.style.zIndex = zIndex;
+  const pop = document.createElement('div');
+  pop.className = 'popup-box';
+  pop.style.maxWidth = width + 'px';
+  pop.style.maxHeight = maxHeight;
+  if (padding) pop.style.padding = padding;
+  if (scroll) pop.style.overflowY = 'auto';
+  if (popId) pop.id = popId;
+  const close = () => scrim.remove();
+  scrim.onclick = (e) => {
+    if (e.target !== scrim) return;
+    if (typeof onBackdrop === 'function') onBackdrop();
+    else if (onBackdrop === 'close') close();
+  };
+  scrim.appendChild(pop);
+  document.body.appendChild(scrim);
+  return { scrim, pop, close };
+}

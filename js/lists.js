@@ -121,6 +121,17 @@ function _getVisibleListTabs() {
   );
 }
 
+// כותרת מסך הרשימות — משותפת לטאב רגיל ולטאב מיוחד
+function _listsHeaderHtml() {
+  return `<div class="modal-header">
+      <div style="flex:1">
+        <h2>📂 רשימות</h2>
+        <div class="subtitle">הוספה, עריכה, סידור ומחיקה של ערכי הרשימות</div>
+      </div>
+      <button class="close" onclick="closeModal()" title="סגור">×</button>
+    </div>`;
+}
+
 async function renderManageLists() {
   const visibleTabs = _getVisibleListTabs();
   // ודא ש־_activeListTab בטווח (אם המשתמש איבד הרשאה)
@@ -133,13 +144,7 @@ async function renderManageLists() {
       `<button class="list-tab ${i === _activeListTab ? 'active' : ''}" onclick="setListTab(${i})">${t.label}</button>`
     ).join('');
     document.getElementById('modal_body').innerHTML = `
-      <div class="modal-header">
-        <div style="flex:1">
-          <h2>📂 רשימות</h2>
-          <div class="subtitle">הוספה, עריכה, סידור ומחיקה של ערכי הרשימות</div>
-        </div>
-        <button class="close" onclick="closeModal()" title="סגור">×</button>
-      </div>
+      ${_listsHeaderHtml()}
       <div class="modal-body">
         <div class="list-tabs">${tabsHtml}</div>
         <div id="custom_tab_body"></div>
@@ -307,13 +312,7 @@ async function renderManageLists() {
   const isTemplatesTab = tab.table === 'form_templates';
 
   document.getElementById('modal_body').innerHTML = `
-    <div class="modal-header">
-      <div style="flex:1">
-        <h2>📂 רשימות</h2>
-        <div class="subtitle">הוספה, עריכה, סידור ומחיקה של ערכי הרשימות</div>
-      </div>
-      <button class="close" onclick="closeModal()" title="סגור">×</button>
-    </div>
+    ${_listsHeaderHtml()}
     <div class="modal-body">
       <div class="list-tabs">${tabsHtml}</div>
 
@@ -604,14 +603,7 @@ async function openExtraContacts(table, id) {
   const contacts = Array.isArray(row.extra_contacts) ? [...row.extra_contacts] : [];
 
   // צור scrim + popup
-  document.getElementById('extra_contacts_scrim')?.remove();
-  const scrim = document.createElement('div');
-  scrim.id = 'extra_contacts_scrim';
-  scrim.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:2500; display:flex; align-items:center; justify-content:center; padding:20px;';
-  scrim.onclick = (e) => { if (e.target === scrim) scrim.remove(); };
-
-  const pop = document.createElement('div');
-  pop.style.cssText = 'background:white; border-radius:12px; padding:18px 22px; box-shadow:0 16px 40px rgba(0,0,0,0.25); max-width:760px; width:100%; max-height:85vh; overflow-y:auto;';
+  const { scrim, pop } = openPopup('extra_contacts_scrim', { width: 760, maxHeight: '85vh', padding: '18px 22px', scroll: true });
 
   function render() {
     pop.innerHTML = `
@@ -686,7 +678,5 @@ async function openExtraContacts(table, id) {
     };
   }
   render();
-  scrim.appendChild(pop);
-  document.body.appendChild(scrim);
 }
 
