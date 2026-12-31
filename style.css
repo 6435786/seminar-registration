@@ -276,58 +276,8 @@
   #dashboard_section { display: none; padding: 0 4px; }
   body.view-dashboard #dashboard_section { display: block; }
   body.view-dashboard .filters,
-  body.view-dashboard .table-wrap,
-  body.view-dashboard #kanban_section { display: none !important; }
+  body.view-dashboard .table-wrap { display: none !important; }
 
-  /* Kanban */
-  #kanban_section { display: none; padding: 0 4px; }
-  body.view-kanban #kanban_section { display: block; }
-  body.view-kanban .table-wrap,
-  body.view-kanban #dashboard_section { display: none !important; }
-  body.view-kanban .filters { display: flex; }  /* פילטרים נשארים */
-  #kanban_board {
-    display: flex; gap: 12px; overflow-x: auto;
-    padding-bottom: 16px; min-height: calc(100vh - 240px);
-  }
-  .kanban-col {
-    flex: 0 0 280px;
-    background: #f1f5f9; border-radius: 10px; padding: 10px;
-    border: 1px solid #e2e8f0;
-    display: flex; flex-direction: column;
-    max-height: calc(100vh - 240px);
-  }
-  .kanban-col.drag-over { background: #dbeafe; border-color: var(--accent); }
-  .kanban-col h3 {
-    margin: 0 0 10px; padding: 6px 8px;
-    font-size: 14px; color: var(--deep); font-weight: 700;
-    display: flex; justify-content: space-between; align-items: center;
-    background: white; border-radius: 6px;
-  }
-  .kanban-col h3 .count {
-    background: var(--deep); color: white;
-    padding: 2px 8px; border-radius: 10px; font-size: 11px;
-  }
-  .kanban-col .cards { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-  .kanban-card {
-    background: white; padding: 8px 10px; border-radius: 6px;
-    border: 1px solid #e2e8f0; cursor: grab;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
-    font-size: 12px; line-height: 1.4;
-    transition: box-shadow 0.15s;
-  }
-  .kanban-card:hover { box-shadow: 0 2px 6px rgba(0,0,0,0.08); border-color: var(--accent-alt); }
-  .kanban-card.dragging { opacity: 0.5; }
-  .kanban-card .name { font-weight: 700; color: var(--deep); }
-  .kanban-card .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
-  .kanban-card .placement {
-    margin-top: 4px; padding: 2px 6px; border-radius: 4px;
-    background: #e0f2fe; color: #0c4a6e; font-size: 11px; font-weight: 600;
-    display: inline-block;
-  }
-  .view-btn.kanban-mode.active {
-    background: linear-gradient(135deg, #f97316, #ea580c);
-    color: white; border-color: transparent;
-  }
 
   .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
   .kpi-card {
@@ -1276,11 +1226,6 @@
     .kpi-card .label { font-size: 11px; }
     .kpi-card .value { font-size: 18px; }
     .chart-canvas-wrap { height: 250px !important; }
-
-    /* Kanban — סקרול אופקי, עמודות צרות */
-    #kanban_board { gap: 8px; min-height: calc(100vh - 200px); }
-    .kanban-col { flex: 0 0 220px; max-height: calc(100vh - 200px); }
-    .kanban-card { font-size: 11px; }
 
     /* היסטוריה / feed */
     .feed-item { grid-template-columns: 1fr; gap: 4px; padding: 10px 12px; }

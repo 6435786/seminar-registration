@@ -602,9 +602,5 @@ async function reloadData() {
     DASH.data = VIEW.slice();
     renderDashboard();
   }
-  // אם ה־Kanban פתוח — רענן אותו
-  if (document.body.classList.contains('view-kanban')) {
-    renderKanban();
-  }
 }
 

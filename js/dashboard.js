@@ -10,142 +10,14 @@ let DASH = {
 
 function switchView(view) {
   document.body.classList.toggle('view-dashboard', view === 'dashboard');
-  document.body.classList.toggle('view-kanban', view === 'kanban');
   document.getElementById('btn_view_table').classList.toggle('active', view === 'table');
   document.getElementById('btn_view_dashboard').classList.toggle('active', view === 'dashboard');
-  document.getElementById('btn_view_kanban').classList.toggle('active', view === 'kanban');
   if (view === 'dashboard') {
     DASH.showAll = false;
     DASH.data = VIEW.slice();
     DASH.selectedSeminar = null;
     renderDashboard();
   }
-  if (view === 'kanban') {
-    renderKanban();
-  }
-}
-
-// =============== Kanban ===============
-const KANBAN_NO_STATUS = '__nostatus__';
-
-function renderKanban() {
-  const statuses = ENUM_STATUS.slice();
-  // ארגון: בנות לפי placement_status
-  const byStatus = {};
-  statuses.forEach(s => byStatus[s] = []);
-  byStatus[KANBAN_NO_STATUS] = [];
-  VIEW.forEach(r => {
-    const s = r.placement_status;
-    if (s && byStatus[s]) byStatus[s].push(r);
-    else byStatus[KANBAN_NO_STATUS].push(r);
-  });
-
-  const orderedCols = [KANBAN_NO_STATUS, ...statuses];
-  const colLabels = { [KANBAN_NO_STATUS]: 'ללא סטטוס' };
-
-  const board = document.getElementById('kanban_board');
-  board.innerHTML = orderedCols.map(s => {
-    const items = byStatus[s] || [];
-    const label = colLabels[s] || s;
-    return `
-      <div class="kanban-col" data-status="${_esc(s)}">
-        <h3><span>${_esc(label)}</span><span class="count">${items.length}</span></h3>
-        <div class="cards">
-          ${items.map(r => `
-            <div class="kanban-card" draggable="true" data-gid="${r.id}">
-              <div class="name">${_esc([r.family_name, r.first_name].filter(Boolean).join(' '))}</div>
-              <div class="meta">${_esc(r.sector_bucket || '')} · ${_esc(r.source_school_name || '')}</div>
-              ${r.placement_seminar ? `<div class="placement">📍 ${_esc(r.placement_seminar)}</div>` : ''}
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  // עדכון מידע
-  document.getElementById('kanban_info').textContent = `${VIEW.length} תלמידות מוצגות`;
-
-  // Drag & drop
-  let draggedNid = null;
-  board.querySelectorAll('.kanban-card').forEach(card => {
-    card.addEventListener('dragstart', (e) => {
-      draggedNid = Number(card.dataset.gid);
-      card.classList.add('dragging');
-      e.dataTransfer.effectAllowed = 'move';
-    });
-    card.addEventListener('dragend', () => card.classList.remove('dragging'));
-    // לחיצה — פתח מודל
-    card.addEventListener('click', () => {
-      const row = ROWS.find(r => r.id === Number(card.dataset.gid));
-      if (row) openEditModal(row);
-    });
-  });
-  board.querySelectorAll('.kanban-col').forEach(col => {
-    col.addEventListener('dragover', (e) => { e.preventDefault(); col.classList.add('drag-over'); });
-    col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
-    col.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      col.classList.remove('drag-over');
-      if (!draggedNid) return;
-      const newStatus = col.dataset.status === KANBAN_NO_STATUS ? null : col.dataset.status;
-      const row = ROWS.find(r => r.id === draggedNid);
-      const nid = draggedNid;
-      draggedNid = null;
-      if (!row) return;
-      const oldStatus = row.placement_status || null;
-      if (oldStatus === newStatus) return;
-      // אישור
-      const girlName = [row.family_name, row.first_name].filter(Boolean).join(' ');
-      const fromLabel = oldStatus || 'ללא סטטוס';
-      const toLabel = newStatus || 'ללא סטטוס';
-      if (!confirm(`לשנות את הסטטוס של ${girlName}\n\nמ־"${fromLabel}" ל־"${toLabel}"?`)) {
-        return;
-      }
-      try {
-        await updateGirlPlacementStatus(row, newStatus);
-        // push undo
-        const girlId = row.id;
-        pushUndo({
-          description: `סטטוס של ${girlName}: "${fromLabel}" → "${toLabel}"`,
-          undo: async () => {
-            const fresh = ROWS.find(r => r.id === girlId);
-            if (fresh) await updateGirlPlacementStatus(fresh, oldStatus);
-          },
-          redo: async () => {
-            const fresh = ROWS.find(r => r.id === girlId);
-            if (fresh) await updateGirlPlacementStatus(fresh, newStatus);
-          },
-        });
-        toast('סטטוס עודכן ✓');
-        await reloadData();
-        renderKanban();
-      } catch (err) {
-        toast('שגיאה: ' + err.message, 'warn');
-      }
-    });
-  });
-}
-
-async function updateGirlPlacementStatus(row, newStatus) {
-  if (!canEditSeminarData()) throw new Error('אין לך הרשאה לערוך');
-  const existing = row._plc && row._plc.id ? row._plc : null;
-  if (existing) {
-    const { error } = await sb.from('placements').update({ status: newStatus }).eq('id', existing.id);
-    if (error) throw error;
-    await auditLog('placements', existing.id, 'update', { status: existing.status }, { status: newStatus });
-  } else {
-    const { data, error } = await sb.from('placements').insert({
-      girl_id: row.id, status: newStatus, season_id: CURRENT_SEASON_ID
-    }).select().single();
-    if (error) throw error;
-    await auditLog('placements', data.id, 'insert', null, { girl_id: row.id, status: newStatus });
-  }
-}
-
-// פתיחת מודל מ־Kanban — משתמש ב־openModal הקיים
-function openEditModal(row) {
-  if (typeof openModal === 'function') return openModal(row.id);
 }
 
 function renderDashboard() {

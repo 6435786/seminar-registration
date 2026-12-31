@@ -828,7 +828,6 @@ async function deleteView(id) {
 // מעבר בין טבלה לדשבורד
 document.getElementById('btn_view_table').addEventListener('click', () => switchView('table'));
 document.getElementById('btn_view_dashboard').addEventListener('click', () => switchView('dashboard'));
-document.getElementById('btn_view_kanban').addEventListener('click', () => switchView('kanban'));
 document.getElementById('btn_dash_print_mobile').addEventListener('click', (e) => openPrintOptions(e.currentTarget));
 
 // כפתור "הצג חלוקה לקבוצות"

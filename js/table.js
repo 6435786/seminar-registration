@@ -1025,7 +1025,6 @@ function _rtAfterPartialRefresh() {
   updateStats();
   applyFilters();
   if (document.body.classList.contains('view-dashboard')) { DASH.data = DASH.showAll ? ROWS.slice() : VIEW.slice(); renderDashboard(); }
-  if (document.body.classList.contains('view-kanban')) renderKanban();
 }
 const RT_STATS = { events: 0, partial: 0, full: 0, rendered: 0, skippedSame: 0 };  // לבדיקה מהקונסול
 
