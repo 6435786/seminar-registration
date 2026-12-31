@@ -649,7 +649,7 @@ async function auditLog(table_name, record_id, action, old_value, new_value) {
       table_name, record_id, action,
       old_value: old_value ? JSON.parse(JSON.stringify(old_value)) : null,
       new_value: new_value ? JSON.parse(JSON.stringify(new_value)) : null,
-      user_id: CURRENT_USER && CURRENT_USER.id ? CURRENT_USER.id : null,
+      // user_id לא נשלח: ברירת המחדל במסד היא auth.uid(), והמסד מסרב לרישום בשם משתמש אחר (migrate_45)
       season_id: CURRENT_SEASON_ID,
     });
     if (error) throw error;

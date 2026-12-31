@@ -78,10 +78,12 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./vendor/supabase-js-2.121.0.min.js"></script>
 <script src="./config.js"></script>
 <script>
   const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY);
+  // ניטרול טקסט לפני הכנסה ל-HTML (כמו _esc באתר)
+  const _escLogin = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const msgEl = document.getElementById('msg');
   const btnGoogle = document.getElementById('btn_google');
 
@@ -138,7 +140,7 @@
     card.innerHTML = `
       <div class="logo">🔐</div>
       <h1>אין לך הרשאה עדיין</h1>
-      <div class="subtitle">${user.email}</div>
+      <div class="subtitle">${_escLogin(user.email)}</div>
       <div style="text-align:right; margin: 18px 0; color: #334155; font-size: 14px; line-height: 1.6;">
         המייל שלך לא רשום במערכת. תוכל לבקש גישה — מנהל יקבל את הבקשה, יאשר, ותוכל להיכנס.
       </div>
@@ -181,7 +183,7 @@
       card.innerHTML = `
         <div class="logo">✉️</div>
         <h1>הבקשה נשלחה</h1>
-        <div class="subtitle">${user.email}</div>
+        <div class="subtitle">${_escLogin(user.email)}</div>
         <div style="text-align:right; margin: 24px 0; color: #0c4a6e; font-size: 15px; line-height: 1.7;">
           מנהל המערכת יקבל התראה.<br>
           ברגע שתאושר — תוכל להתחבר שוב.
@@ -195,10 +197,6 @@
     btnGoogle.disabled = true;
     showMsg('מעביר לגוגל...', 'info');
     const redirectTo = window.location.origin + window.location.pathname;
-    console.log('=== DEBUG: starting OAuth ===');
-    console.log('redirectTo:', redirectTo);
-    console.log('SUPABASE_URL:', window.SUPABASE_URL);
-    console.log('SUPABASE_KEY (first 20 chars):', window.SUPABASE_KEY.substring(0, 20));
     try {
       const result = await sb.auth.signInWithOAuth({
         provider: 'google',

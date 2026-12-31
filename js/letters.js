@@ -687,7 +687,7 @@ async function _ec_openHistory() {
   } catch (e) { error = e; }
   const tplRes = await sb.from('form_templates').select('slug, name');
   const body = document.getElementById('ec_hist_body');
-  if (error) { body.innerHTML = `<div style="color:var(--bad);">שגיאה: ${error.message}</div>`; return; }
+  if (error) { body.innerHTML = `<div style="color:var(--bad);">שגיאה: ${_esc(error.message)}</div>`; return; }
   if (!rows || !rows.length) { body.innerHTML = `<div style="color:var(--muted); text-align:center; padding:30px;">עדיין לא נשלחו מיילים מהמערכת.</div>`; return; }
 
   const slugName = {};
@@ -829,7 +829,7 @@ async function _ec_renderStep1(pop) {
     .eq('show_in_picker', true)
     .order('sort_order');
   const list = document.getElementById('ec_tpl_list');
-  if (error) { list.innerHTML = `<div style="color:var(--bad);">שגיאה: ${error.message}</div>`; return; }
+  if (error) { list.innerHTML = `<div style="color:var(--bad);">שגיאה: ${_esc(error.message)}</div>`; return; }
   if (!data || !data.length) { list.innerHTML = `<div style="color:var(--muted); text-align:center; padding:20px;">אין תבניות זמינות. הגדר תבניות ב"רשימות → טפסי דוא"ל".</div>`; return; }
 
   const kindLabel = { parents: '👨‍👩‍👧 הורים', seminar: '🏫 סמינר', source_school: '🏛 מוסד יסודי' };

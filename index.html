@@ -14,19 +14,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=David+Libre:wght@400;500;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
-<!-- jsPDF + html2canvas — ייצור PDF במייל (תבניות מכתבי שיבוץ עם רינדור עברי מלא דרך הדפדפן) -->
-<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<!-- ספריות חיצוניות — עותק קבוע בתוך האתר (vendor/), לא משרת זר: גרסה נעולה, אף אחד לא יכול להחליף אותן מבחוץ.
+     לעדכון: מורידים גרסה חדשה לתיקייה ומשנים את השם כאן. -->
+<script src="./vendor/xlsx-0.20.3.full.min.js"></script>
+<script src="./vendor/chart-4.4.0.umd.min.js"></script>
+<script src="./vendor/chartjs-plugin-datalabels-2.2.0.min.js"></script>
+<!-- jsPDF — ייצור PDF (מכתבים, דוח ועדה). html2canvas הוסר 2026-12-31: לא היה בשימוש. -->
+<script src="./vendor/jspdf-2.5.1.umd.min.js"></script>
 <!-- JSZip — לבניית ZIP של PDFים לשליחת מיילים -->
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="./vendor/jszip-3.10.1.min.js"></script>
 <!-- pdf-lib — למיזוג PDFים במוד הדפסת מכתבים (PDF מאוחד) -->
-<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="./vendor/pdf-lib-1.17.1.min.js"></script>
 <!-- שליחת מיילים: דרך Supabase Edge Function (send-email) שמתחזה לחשבון shibutz@chinuchb.co.il
      באמצעות Service Account + Domain-Wide Delegation. הלקוח לא מתחבר ל־Google ישירות. -->
-<link rel="stylesheet" href="./style.css?v=20261231h">
+<link rel="stylesheet" href="./style.css?v=20261231i">
 </head>
 <body style="visibility: hidden;">
 
@@ -243,17 +244,17 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./vendor/supabase-js-2.121.0.min.js"></script>
 <script src="./config.js"></script>
-<script src="./js/core.js?v=20261231h"></script>
-<script src="./js/table.js?v=20261231h"></script>
-<script src="./js/girl-card.js?v=20261231h"></script>
-<script src="./js/dashboard.js?v=20261231h"></script>
-<script src="./js/lists.js?v=20261231h"></script>
-<script src="./js/girls-import.js?v=20261231h"></script>
-<script src="./js/letters.js?v=20261231h"></script>
-<script src="./js/history-admin.js?v=20261231h"></script>
-<script src="./js/report.js?v=20261231h"></script>
-<script src="./js/boot.js?v=20261231h"></script>
+<script src="./js/core.js?v=20261231i"></script>
+<script src="./js/table.js?v=20261231i"></script>
+<script src="./js/girl-card.js?v=20261231i"></script>
+<script src="./js/dashboard.js?v=20261231i"></script>
+<script src="./js/lists.js?v=20261231i"></script>
+<script src="./js/girls-import.js?v=20261231i"></script>
+<script src="./js/letters.js?v=20261231i"></script>
+<script src="./js/history-admin.js?v=20261231i"></script>
+<script src="./js/report.js?v=20261231i"></script>
+<script src="./js/boot.js?v=20261231i"></script>
 </body>
 </html>

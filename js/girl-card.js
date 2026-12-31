@@ -378,7 +378,7 @@ function renderModalBody() {
       <div style="margin-top: 12px;" class="form-grid compact">
         <label>הערה</label>
         ${editable
-          ? `<textarea data-field="notes" rows="2" style="grid-column: 2 / -1; width:100%; padding:5px 9px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; background:white; resize:vertical;">${r.notes || ''}</textarea>`
+          ? `<textarea data-field="notes" rows="2" style="grid-column: 2 / -1; width:100%; padding:5px 9px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; background:white; resize:vertical;">${_esc(r.notes || '')}</textarea>`
           : `<div class="readonly${!r.notes ? ' empty' : ''}" style="grid-column: 2 / -1; white-space:pre-wrap;">${_esc(r.notes) || '—'}</div>`}
       </div>
     `)}

@@ -994,8 +994,10 @@ let _onlineUsers = {};  // user_id → { email, full_name, online_at }
 
 function subscribePresence() {
   if (!CURRENT_USER) return;
+  // ערוץ פרטי: רק משתמש מחובר עם תפקיד פעיל יכול להאזין/לשדר (מדיניות על realtime.messages — migrate_45).
+  // בעבר היה ציבורי — מי שהחזיק את המפתח הציבורי יכול היה לראות מי מחובר בלי להתחבר.
   _presenceChannel = sb.channel('online-users', {
-    config: { presence: { key: CURRENT_USER.id || CURRENT_USER.email } }
+    config: { private: true, presence: { key: CURRENT_USER.id || CURRENT_USER.email } }
   });
 
   _presenceChannel
