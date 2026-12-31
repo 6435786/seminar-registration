@@ -607,10 +607,13 @@ async function deleteGirlFromRow(gid) {
 }
 
 async function reloadData() {
+  // אם החליפו עונה בזמן שהנתונים בדרך — התשובה הישנה לא נוחתת על העונה החדשה
+  const seasonAtStart = CURRENT_SEASON_ID;
   const [girls, regs, plcs, sibs, sems, schools] = await Promise.all([
     loadAll('girls'), loadAll('registrations'), loadAll('placements'),
     loadAll('siblings'), loadAll('seminars'), loadAll('source_schools'),
   ]);
+  if (CURRENT_SEASON_ID !== seasonAtStart) return;
   // מיון סמינרים ומוסדות לפי שם — שיופיעו תמיד בסדר א״ב בדרופדאונים
   sems.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));
   schools.sort((a, b) => HE_CMP((a.name || ''), b.name || ''));

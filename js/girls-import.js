@@ -693,7 +693,8 @@ async function _executeImport() {
     for (const r of selRestore) await auditLog('girls', r.dbRow.id, 'import_restore', { is_archived: true }, { is_archived: false });
   }
 
-  const { data, error } = await sb.rpc('import_girls_bulk', { p_changes: payload });
+  // העונה שמוצגת באתר — לא העונה ה"נוכחית" של המסד (כל עונה חיה לעצמה)
+  const { data, error } = await sb.rpc('import_girls_bulk', { p_changes: payload, p_season_id: CURRENT_SEASON_ID });
 
   if (error) {
     // הייבוא נכשל — מחזירים לארכיון את מי שהוחזרה בשלב המקדים, כדי שהמצב יישאר כפי שהיה
@@ -741,9 +742,10 @@ function setListTab(i) { _activeListTab = i; renderManageLists(); }
 async function addListItem(table) {
   const isEntity = LIST_TABS.find(t => t.table === table).isEntity;
 
-  // form_templates — popup ייעודי
+  // form_templates — אין הוספה מהמסך: לתבנית חדשה אין עיצוב PDF בקוד, אז היא לא הייתה ניתנת להדפסה (הוסר 2026-12-31)
   if (table === 'form_templates') {
-    return _addTemplatePopup();
+    toast('אי אפשר להוסיף תבנית מכתב מכאן — תבנית חדשה דורשת עיצוב PDF בקוד', 'warn');
+    return;
   }
 
   // contacts — רק שם בהוספה, השאר ב־inline edit
@@ -1377,20 +1379,14 @@ async function processLoadSiblings(rows, filename) {
     if (error) { toast('שגיאה במוסדות: ' + error.message, 'warn'); return; }
   }
 
-  // 2. מחיקת אחים קודמים של הבנות המתאימות
+  // 2+3. מחיקת האחים הקודמים של הבנות שבקובץ + הכנסת החדשים — בפעולה אחת במסד (replace_girls_siblings, מיגרציה 44).
+  //      כשל באמצע = הכל מתבטל, אף בת לא נשארת בלי אחים.
   const matchedGirlIds = [...new Set(allSiblings.map(s => s.girl_id))];
-  if (matchedGirlIds.length) {
-    const { error } = await sb.from('siblings').delete().in('girl_id', matchedGirlIds);
-    if (error) { toast('שגיאה במחיקה: ' + error.message, 'warn'); return; }
-  }
-
-  // 3. הכנסת האחים החדשים בפעימות
-  const BATCH = 300;
-  for (let i = 0; i < allSiblings.length; i += BATCH) {
-    const batch = allSiblings.slice(i, i + BATCH);
-    const { error } = await sb.from('siblings').insert(batch);
-    if (error) { toast('שגיאה בהכנסה: ' + error.message, 'warn'); console.error(error); return; }
-  }
+  const { data: sibRes, error: sibErr } = await sb.rpc('replace_girls_siblings', {
+    p_season_id: CURRENT_SEASON_ID, p_girl_ids: matchedGirlIds, p_siblings: allSiblings,
+  });
+  if (sibErr) { toast('שגיאה בטעינת האחים (לא שונה דבר): ' + sibErr.message, 'warn'); console.error(sibErr); return; }
+  console.log('siblings replaced:', sibRes);
 
   toast(`✓ נטענו ${allSiblings.length} אחים + ${newInsts.length} מוסדות חדשים`);
   closeModal();

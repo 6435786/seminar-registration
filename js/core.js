@@ -311,10 +311,17 @@ async function selectSeason(id) {
     if (!okSwitch) { document.getElementById('season_selector').classList.remove('open'); return; }
   }
   CURRENT_SEASON_ID = id;
-  localStorage.setItem('seminar_selected_season', id);
+  _rememberSeasonChoice(id);
   document.getElementById('season_selector').classList.remove('open');
   renderSeasonSelector();
   await reloadData();
+}
+
+// בחירה מפורשת נשמרת בדפדפן רק כשהיא עונה *שאינה* הנוכחית.
+// אחרת, כשתיפתח עונה חדשה הדפדפן היה ממשיך להציג את הישנה עד שבוחרים ידנית.
+function _rememberSeasonChoice(id) {
+  if (id === IS_CURRENT_SEASON_ID) localStorage.removeItem('seminar_selected_season');
+  else localStorage.setItem('seminar_selected_season', id);
 }
 
 async function promptNewSeason() {
@@ -375,7 +382,8 @@ async function promptNewSeason() {
 
   // עדכון ה־client שהעונה החדשה היא העכשווית — כדי שהטעינה תיכנס אליה
   CURRENT_SEASON_ID = newSeasonId;
-  localStorage.setItem('seminar_selected_season', newSeasonId);
+  IS_CURRENT_SEASON_ID = newSeasonId;
+  localStorage.removeItem('seminar_selected_season');   // העונה החדשה היא הנוכחית — אין מה לנעול
 
   toast('טוען תלמידות לעונה החדשה...');
   // משתמש במצב 'add' כי העונה חדשה וריקה (אין מה למחוק)
@@ -434,10 +442,11 @@ async function loadSeasons() {
   IS_CURRENT_SEASON_ID = currentRow ? currentRow.id : (SEASONS[0] && SEASONS[0].id);
   // CURRENT_SEASON_ID נטען מ־localStorage, ברירת מחדל = העונה הנוכחית
   const saved = parseInt(localStorage.getItem('seminar_selected_season'));
-  if (saved && SEASONS.find(s => s.id === saved)) {
+  if (saved && saved !== IS_CURRENT_SEASON_ID && SEASONS.find(s => s.id === saved)) {
     CURRENT_SEASON_ID = saved;
   } else {
     CURRENT_SEASON_ID = IS_CURRENT_SEASON_ID;
+    localStorage.removeItem('seminar_selected_season');   // בחירה ישנה של העונה הנוכחית — לא נועלים
   }
 }
 

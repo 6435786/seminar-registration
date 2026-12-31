@@ -160,7 +160,10 @@ async function renderManageLists() {
 
   // שליפה
   const sortField = tab.sortField || 'sort_order';
-  const { data: itemsRaw, error } = await sb.from(tab.table).select('*').order(sortField);
+  // סמינרים/מוסדות הם פר-עונה — מציגים רק את העונה שנבחרה (רשימות-העזר ואנשי הקשר משותפים לכל העונות)
+  let listQ = sb.from(tab.table).select('*');
+  if (SEASONED_TABLES.has(tab.table) && CURRENT_SEASON_ID) listQ = listQ.eq('season_id', CURRENT_SEASON_ID);
+  const { data: itemsRaw, error } = await listQ.order(sortField);
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
 
   // סידור מקומי — מיון לפי כותרת שנלחצה (אם יש)
@@ -207,18 +210,6 @@ async function renderManageLists() {
 
     tab.fields.forEach(f => {
       // שדות מיוחדים (לא בעמודה רגילה)
-      if (f.type === 'extra_contacts') {
-        const arr = Array.isArray(item.extra_contacts) ? item.extra_contacts : [];
-        const cnt = arr.length;
-        const badge = cnt
-          ? `<span style="background:#0ea5e9; color:white; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600;">${cnt}</span>`
-          : `<span style="color:var(--muted)">—</span>`;
-        const btn = editing
-          ? `<button class="mini-btn" onclick="openExtraContacts('${tab.table}', ${item.id})" title="נהל אנשי קשר נוספים">✎</button>`
-          : '';
-        cells.push(`<td class="val-cell" style="text-align:center;">${badge} ${btn}</td>`);
-        return;
-      }
       if (f.type === 'template_file') {
         const has = !!item.file_path;
         const display = has
@@ -319,7 +310,7 @@ async function renderManageLists() {
       <div class="form-section" style="padding: 12px 14px;">
         <div style="display:flex; gap:8px; margin-bottom:12px; align-items:center; flex-wrap:wrap;">
           ${isTemplatesTab ? '' : `<button class="${editBtnClass}" onclick="toggleListEditMode('${tab.table}')">${editBtnLabel}</button>`}
-          <button class="save-btn" onclick="addListItem('${tab.table}')">${addLabel}</button>
+          ${isTemplatesTab ? '' : `<button class="save-btn" onclick="addListItem('${tab.table}')">${addLabel}</button>`}
           ${sortBtn}
           ${isTemplatesTab ? '' : importBtn}
           ${isTemplatesTab ? '' : exportBtn}
@@ -348,7 +339,9 @@ function toggleListEditMode(table) {
 async function exportListToExcel(table) {
   const tab = LIST_TABS.find(t => t.table === table);
   if (!tab) return;
-  const { data, error } = await sb.from(table).select('*');
+  let exQ = sb.from(table).select('*');
+  if (SEASONED_TABLES.has(table) && CURRENT_SEASON_ID) exQ = exQ.eq('season_id', CURRENT_SEASON_ID);   // רק העונה המוצגת
+  const { data, error } = await exQ;
   if (error) { toast('שגיאה ביצוא: ' + error.message, 'warn'); return; }
   if (!data || !data.length) { toast('אין נתונים ליצוא', 'warn'); return; }
 
@@ -596,90 +589,4 @@ async function executeImport(table, records, mode) {
   }
 }
 
-// ============================================================
-// אנשי קשר נוספים — popup קטן לעריכת extra_contacts (JSONB)
-// ============================================================
-async function openExtraContacts(table, id) {
-  // משוך את הרשומה הנוכחית
-  const { data: row, error } = await sb.from(table).select('id, name, extra_contacts').eq('id', id).single();
-  if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-  const contacts = Array.isArray(row.extra_contacts) ? [...row.extra_contacts] : [];
-
-  // צור scrim + popup
-  const { scrim, pop } = openPopup('extra_contacts_scrim', { width: 760, maxHeight: '85vh', padding: '18px 22px', scroll: true });
-
-  function render() {
-    pop.innerHTML = `
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-        <div style="flex:1;">
-          <div style="font-weight:700; color:var(--deep); font-size:17px;">👥 אנשי קשר נוספים — ${_esc(row.name)}</div>
-          <div style="color:var(--muted); font-size:12px; margin-top:2px;">כל איש קשר נוסף = מכתב נפרד שיישלח אליו אישית</div>
-        </div>
-        <button class="close" onclick="document.getElementById('extra_contacts_scrim').remove();">×</button>
-      </div>
-      <table style="width:100%; font-size:13px;">
-        <thead>
-          <tr style="background:#f0f9ff;">
-            <th style="padding:6px; width:80px;">תואר</th>
-            <th style="padding:6px;">שם</th>
-            <th style="padding:6px;">תפקיד</th>
-            <th style="padding:6px;">טלפון</th>
-            <th style="padding:6px;">מייל</th>
-            <th style="padding:6px; width:34px;"></th>
-          </tr>
-        </thead>
-        <tbody id="ec_tbody">
-          ${contacts.map((c, i) => `
-            <tr>
-              <td style="padding:3px;"><input type="text" value="${_esc(c.title||'')}" data-i="${i}" data-k="title" style="width:100%; padding:5px; border:1px solid var(--border); border-radius:4px;"></td>
-              <td style="padding:3px;"><input type="text" value="${_esc(c.name||'')}" data-i="${i}" data-k="name" style="width:100%; padding:5px; border:1px solid var(--border); border-radius:4px;"></td>
-              <td style="padding:3px;"><input type="text" value="${_esc(c.role||'')}" data-i="${i}" data-k="role" style="width:100%; padding:5px; border:1px solid var(--border); border-radius:4px;"></td>
-              <td style="padding:3px;"><input type="text" value="${_esc(c.phone||'')}" data-i="${i}" data-k="phone" style="width:100%; padding:5px; border:1px solid var(--border); border-radius:4px;"></td>
-              <td style="padding:3px;"><input type="email" value="${_esc(c.email||'')}" data-i="${i}" data-k="email" style="width:100%; padding:5px; border:1px solid var(--border); border-radius:4px;"></td>
-              <td style="padding:3px; text-align:center;"><button class="mini-btn danger" data-rm="${i}" title="מחק">×</button></td>
-            </tr>
-          `).join('') || `<tr><td colspan="6" style="padding:18px; text-align:center; color:var(--muted);">אין אנשי קשר נוספים</td></tr>`}
-        </tbody>
-      </table>
-      <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
-        <button class="save-btn" id="ec_add">+ הוסף איש קשר</button>
-        <button class="apply-big" id="ec_save" style="flex:1;">שמור</button>
-        <button class="cancel-btn" onclick="document.getElementById('extra_contacts_scrim').remove();">ביטול</button>
-      </div>
-    `;
-    // Wire input changes
-    pop.querySelectorAll('input[data-i]').forEach(inp => {
-      inp.oninput = () => {
-        const i = +inp.dataset.i, k = inp.dataset.k;
-        contacts[i][k] = inp.value;
-      };
-    });
-    // Wire delete buttons
-    pop.querySelectorAll('button[data-rm]').forEach(b => {
-      b.onclick = () => {
-        contacts.splice(+b.dataset.rm, 1);
-        render();
-      };
-    });
-    document.getElementById('ec_add').onclick = () => {
-      contacts.push({ title:'', name:'', role:'', phone:'', email:'' });
-      render();
-    };
-    document.getElementById('ec_save').onclick = async () => {
-      // ולידציה — לכל איש קשר נוסף חייב להיות מייל
-      const invalid = contacts.find(c => c.name && !c.email);
-      if (invalid) {
-        toast('לכל איש קשר נוסף חייב להיות מייל (אחרת אי אפשר לשלוח אליו)', 'warn');
-        return;
-      }
-      const cleaned = contacts.filter(c => c.name || c.email);  // השמט שורות ריקות
-      const { error } = await sb.from(table).update({ extra_contacts: cleaned }).eq('id', id);
-      if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
-      toast(`נשמרו ${cleaned.length} אנשי קשר נוספים ✓`);
-      scrim.remove();
-      await renderManageLists();
-    };
-  }
-  render();
-}
 
