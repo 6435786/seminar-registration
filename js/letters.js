@@ -620,6 +620,18 @@ const EC_STATE = {
   testEmail: '',                // כתובת לבדיקות — כל המיילים יעברו לשם במצב test
 };
 
+// ברירות המחדל לעותקים (CC/BCC) מהשליחה האחרונה — נשמרות בדפדפן
+function _ec_lastCopiesDefaults() {
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem('ec_last_copies') || '{}'); } catch (e) { last = {}; }
+  return {
+    cc:          last.cc  || '',
+    ccContacts:  Array.isArray(last.ccContacts)  ? last.ccContacts  : [],
+    bcc:         last.bcc || localStorage.getItem('ec_bcc_default') || '',
+    bccContacts: Array.isArray(last.bccContacts) ? last.bccContacts : [],
+  };
+}
+
 async function openEmailComposer() {
   if (!isAdmin()) {
     alert('מערכת המכתבים זמינה רק למנהלים.');
@@ -629,21 +641,18 @@ async function openEmailComposer() {
   // טען ברירות מחדל של עותקים מהשליחה האחרונה.
   // נשמרים: שדות הטקסט הידניים + אנשי הקשר הכלליים שנבחרו מהרשימה.
   // לא נשמרים: אנשי הקשר של הסמינר עצמו (משרד/נוסף) — מתחלפים לכל סמינר.
-  let lastCopiesDefaults = {};
-  try { lastCopiesDefaults = JSON.parse(localStorage.getItem('ec_last_copies') || '{}'); }
-  catch (e) { lastCopiesDefaults = {}; }
-
   Object.assign(EC_STATE, {
     step: 1, mode: 'send', template: null, recipients: [],
     statusFilters: ['ועדת רבנים'],
     _parentSemSet: null,       // Set של סמינרים מסומנים, null = יאותחל ל"הכל"
     _parentSel: null,          // בחירת בנות (Set של ids), null = יאותחל אוטומטית
+    // כל שאר הבחירות מתאפסות בכל פתיחה — אחרת בחירה מפתיחה קודמת (למשל 5 סמינרים בהדפסה) נשארת מוסתרת
+    _semSel: null, _schoolSel: null, _semData: null,
+    _parentSearch: '', _parentSort: null,
+    _partialRetry: false, _completed: false,
     subject: '', bodyText: EC_DEFAULT_BODY,
     _sending: false,
-    cc:          lastCopiesDefaults.cc  || '',
-    ccContacts:  Array.isArray(lastCopiesDefaults.ccContacts)  ? lastCopiesDefaults.ccContacts  : [],
-    bcc:         lastCopiesDefaults.bcc || localStorage.getItem('ec_bcc_default') || '',
-    bccContacts: Array.isArray(lastCopiesDefaults.bccContacts) ? lastCopiesDefaults.bccContacts : [],
+    ..._ec_lastCopiesDefaults(),
     letterDate: null,
     shortNote: '',             // איפוס בכל פתיחה — זה חד־פעמי, לא נשמר
     extraLetter: '',
@@ -742,11 +751,13 @@ async function _ec_openHistory() {
   `;
 
   // טען את הלוג + שמות התבניות (להצגה עברית במקום slug טכני)
-  const [logRes, tplRes] = await Promise.all([
-    sb.from('email_send_log').select('*').eq('season_id', CURRENT_SEASON_ID).order('exported_at', { ascending: false }).limit(1000),
-    sb.from('form_templates').select('slug, name'),
-  ]);
-  const rows = logRes.data, error = logRes.error;
+  // כל הרישומים של העונה (בדפים — יש יותר מ-1000 אחרי סבב הורים מלא), מהחדש לישן
+  let rows = null, error = null;
+  try {
+    rows = await _fetchAllPaged(() => sb.from('email_send_log').select('*').eq('season_id', CURRENT_SEASON_ID));
+    rows.sort((a, b) => String(b.exported_at || '').localeCompare(String(a.exported_at || '')));
+  } catch (e) { error = e; }
+  const tplRes = await sb.from('form_templates').select('slug, name');
   const body = document.getElementById('ec_hist_body');
   if (error) { body.innerHTML = `<div style="color:var(--bad);">שגיאה: ${error.message}</div>`; return; }
   if (!rows || !rows.length) { body.innerHTML = `<div style="color:var(--muted); text-align:center; padding:30px;">עדיין לא נשלחו מיילים מהמערכת.</div>`; return; }
@@ -921,9 +932,21 @@ async function _ec_pickTemplate(templateId) {
   EC_STATE.step = 2;
   // ברירת מחדל לנושא — לפי שם התבנית
   EC_STATE.subject = data.name;
-  // כשמחליפים תבנית — להחזיר את המוד לברירת המחדל ולנקות בחירת בנות (כי בוחר חדש = נתונים שונים)
+  // כשמחליפים תבנית — להחזיר את המוד לברירת המחדל ולנקות את כל הבחירות (כי בוחר חדש = נתונים שונים)
   EC_STATE.mode = 'send';
   EC_STATE._parentSel = null;
+  EC_STATE._semSel = null;
+  EC_STATE._schoolSel = null;
+  EC_STATE._parentSemSet = null;
+  EC_STATE._parentSearch = '';
+  // וגם להחזיר את הטקסטים והעותקים לברירת המחדל — אחרת גוף/CC שנטענו לתבנית הקודמת (מוסד) היו נשארים להורים
+  EC_STATE.bodyText = EC_DEFAULT_BODY;
+  EC_STATE.useNameInitial = false;
+  EC_STATE.shortNote = '';
+  EC_STATE.extraLetter = '';
+  EC_STATE.letterDate = null;
+  EC_STATE.copyToSeminar = 'off';
+  Object.assign(EC_STATE, _ec_lastCopiesDefaults());
   // מכתב מוסד יסודי: ברירת מחדל = כל המשובצות (כל סטטוס + ריק) — המכתב מיידע על כל הבוגרות.
   // שאר הסוגים: ברירת המחדל הרגילה (ועדת רבנים), כדי שהחלפת תבנית לא תגרור הגדרה שגויה.
   if (data.recipient_kind === 'source_school') {
@@ -935,7 +958,7 @@ async function _ec_pickTemplate(templateId) {
     if (_saved) {
       if (Array.isArray(_saved.statusFilters)) EC_STATE.statusFilters = _saved.statusFilters;
       if (typeof _saved.subject === 'string' && _saved.subject) EC_STATE.subject = _saved.subject;
-      if (typeof _saved.bodyText === 'string') EC_STATE.bodyText = _saved.bodyText;
+      if (typeof _saved.bodyText === 'string' && _saved.bodyText.trim()) EC_STATE.bodyText = _saved.bodyText;  // ריק = לא נשמר בכוונה
       EC_STATE.useNameInitial = !!_saved.useNameInitial;
       if (typeof _saved.cc === 'string') EC_STATE.cc = _saved.cc;
       if (Array.isArray(_saved.ccContacts)) EC_STATE.ccContacts = _saved.ccContacts;
@@ -1098,7 +1121,8 @@ async function _ec_renderParentsRecipients() {
   // **כלל יסוד: מה שלא גלוי — לא נבחר ולא נשלח/נדפס.** כל שינוי סינון מאפס בחירה.
   const _printMode = (EC_STATE.mode === 'print');
   if (!EC_STATE._parentSel) {
-    const pool = _printMode ? matchingGirls : matchingGirls.filter(g => g.email);
+    // בשליחה: רק עם מייל, ורק מי שעוד לא קיבלה מכתב (אפשר לסמן ידנית לשליחה חוזרת)
+    const pool = _printMode ? matchingGirls : matchingGirls.filter(g => g.email && !g.parent_letter_sent_at);
     EC_STATE._parentSel = new Set(pool.map(g => g.id));
   } else {
     // קיים — סנן רק את הגלויים (נקנה שמסתננת מגנה מבחירות "מתות")
@@ -1166,7 +1190,7 @@ async function _ec_renderParentsRecipients() {
     <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:6px 10px; margin-bottom:8px; font-size:12px; color:#991b1b; display:flex; align-items:center; gap:6px;">
       <span style="font-size:14px;">⚠</span>
       <span><b>${alreadySentCount}</b> ${alreadySentCount === 1 ? 'בת' : 'בנות'} מסומנות באדום — כבר נשלח אליהן מכתב.
-      <span style="color:#7f1d1d; font-weight:400;">(בריחוף תראה תאריך + שעה. אפשר להמשיך ולסמן אותן אם רוצים לשלוח שוב.)</span></span>
+      <span style="color:#7f1d1d; font-weight:400;">(בריחוף תראה תאריך + שעה. ${_printMode ? '' : 'הן לא נבחרות אוטומטית — אפשר לסמן ידנית אם רוצים לשלוח שוב.'})</span></span>
     </div>
   `;
 
@@ -1406,9 +1430,10 @@ async function _ec_renderSeminarRecipients() {
 
   EC_STATE._semData = { bySeminar, seminarsWithGirls };
   // ברירת מחדל: ריק. בשליחה — בחירה יחידה (radio). בהדפסה — בחירה מרובה (checkbox).
-  if (!EC_STATE._semSel) EC_STATE._semSel = new Set();
-
   const _semPrintMode = (EC_STATE.mode === 'print');
+  if (!EC_STATE._semSel) EC_STATE._semSel = new Set();
+  // במצב שליחה לעולם לא יותר מסמינר אחד — גם אם נשארה בחירה מרובה ממצב הדפסה
+  if (!_semPrintMode && EC_STATE._semSel.size > 1) EC_STATE._semSel = new Set();
 
   function buildSeminarRows() {
     return seminarsWithGirls.map(name => {
@@ -1792,7 +1817,7 @@ function _ec_setAllStatusSchool(on) {
 async function _ec_renderStep3(pop) {
   const t = EC_STATE.template;
   const count = EC_STATE.recipients.length;
-  const todayIso = new Date().toISOString().substring(0, 10);
+  const todayIso = _localDateStr();
   // תצוגה בולטת של המוסד הנבחר + איש הקשר האוטומטי (לסמינר / מוסד יסודי)
   const _instKinds = (t.recipient_kind === 'seminar' || t.recipient_kind === 'source_school');
   const _recipBox = _instKinds ? `
@@ -2118,7 +2143,14 @@ async function _ec_previewFirst() {
   if (!EC_STATE.recipients.length) { toast('אין נמענים', 'warn'); return; }
   toast('יוצר תצוגה מקדימה...');
   const r = EC_STATE.recipients[0];
-  await downloadLetterPDF(EC_STATE.template.slug, r.letter_data, `preview-${EC_STATE.template.slug}.pdf`);
+  // בדיוק אותו מכתב שיישלח לנמען הראשון: אותה בחירת תבנית (עם/בלי פניה), אותה הערה, אותו מכתב נוסף ותאריך
+  const slug = _ec_effectiveSlugFor(r, EC_STATE.template.slug);
+  try {
+    await downloadLetterPDF(slug, { ...r.letter_data, letter_date: EC_STATE.letterDate, short_note: EC_STATE.shortNote, extra_letter: EC_STATE.extraLetter }, `preview-${slug}.pdf`);
+  } catch (e) {
+    console.error(e);
+    toast('התצוגה המקדימה נכשלה: ' + (e.message || e), 'warn');
+  }
 }
 
 // =============== Send (mock — generates ZIP + logs) ===============
@@ -2166,7 +2198,7 @@ async function _ec_send() {
           season_id: CURRENT_SEASON_ID,
           girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
           status_filters: S.statusFilters,
-          letter_date: (S.letterDate || new Date().toISOString()).substring(0, 10),
+          letter_date: (S.letterDate || _localDateStr()).substring(0, 10),
           sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
           sent_by_email: CURRENT_USER && CURRENT_USER.email,
           metadata: {
@@ -2299,6 +2331,8 @@ async function _ec_sendViaGmail() {
     if (!confirm(`אישור אחרון — ${EC_STATE.recipients.length} מכתבים יישלחו עכשיו.\nבטוח?`)) return;
   }
 
+  if (!(EC_STATE.bodyText || '').trim() && !confirm('גוף המייל ריק — המכתב יישלח רק כקובץ מצורף בלי טקסט.\n\nלשלוח בכל זאת?')) return;
+
   // צילום מצב ברגע האישור: מכאן והלאה שום שינוי במסך (כולל הורדת "מייל נסיון") לא משפיע על הלולאה
   const S = _ec_snapshot();
   const btn = document.getElementById('ec_gmail_btn');
@@ -2314,8 +2348,10 @@ async function _ec_sendViaGmail() {
   let ok = 0, fail = 0, logFail = 0;
   const failures = [];
   const failedRecipients = [];   // למי לא נשלח — להצעת "שלח שוב רק לנכשלים"
+  const unknownRecipients = [];  // החיבור נותק באמצע — לא ידוע אם נשלח. לא נכנסים לרשימת "שלח שוב"
   let aborted = null;            // הודעת עצירה (הרשאה / חיבור)
   const sentParentGirlIds = [];
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   try {
     for (let i = 0; i < S.recipients.length; i++) {
@@ -2334,6 +2370,9 @@ async function _ec_sendViaGmail() {
         const toEmail   = S.testMode ? S.testEmail : realTo;
         const ccList    = S.testMode ? [] : realCc;
         const bccList   = S.testMode ? [] : realBcc;
+        // כתובת לא תקינה — כישלון של הנמען הזה בלבד, בלי לפנות לשרת (ובלי לעצור את השאר)
+        const badAddr = [toEmail, ...ccList, ...bccList].filter(a => !EMAIL_RE.test(String(a || '').trim()));
+        if (badAddr.length) { const be = new Error('כתובת מייל לא תקינה: ' + badAddr.join(', ')); be.status = 400; throw be; }
 
         const filename = _ec_recipientFilename(r, 'pdf');
         await sendGmailMessage({
@@ -2361,7 +2400,7 @@ async function _ec_sendViaGmail() {
           season_id: CURRENT_SEASON_ID,
           girl_ids: r.kind === 'parents' ? [r.ref_id] : (r.letter_data.girls || []).map(g => g.id).filter(Boolean),
           status_filters: S.statusFilters,
-          letter_date: (S.letterDate || new Date().toISOString()).substring(0, 10),
+          letter_date: (S.letterDate || _localDateStr()).substring(0, 10),
           sent_by_user_id: CURRENT_USER && CURRENT_USER.id,
           sent_by_email: CURRENT_USER && CURRENT_USER.email,
           metadata: {
@@ -2394,13 +2433,24 @@ async function _ec_sendViaGmail() {
       } catch (e) {
         console.error('Gmail send failed for', r, e);
         fail++;
-        failedRecipients.push(r);
-        failures.push(`${r.display_name}: ${e.message}`);
-        // בעיית הרשאה/התחברות — אין טעם להמשיך ללולאה של מאות כשלונות זהים
-        if (e.status === 401 || e.status === 403) {
-          aborted = `השליחה נעצרה: אין הרשאה לשרת המיילים (${e.status}). התחבר מחדש ונסה שוב.`;
-        } else if (e.status === 500 || e.status === 502 || e.status === 503 || /Failed to fetch|NetworkError/i.test(e.message || '')) {
-          aborted = `השליחה נעצרה: שרת המיילים לא זמין (${e.status || 'רשת'}). נסה שוב בעוד כמה דקות.`;
+        const msg = e.message || '';
+        const isNet = /Failed to fetch|NetworkError/i.test(msg);
+        // ג'ימייל דחה את הבקשה הזו (כתובת/תוכן) — השרת מחזיר את זה בגוף ההודעה; זה כישלון של נמען אחד, לא של השרת
+        const gmailRejected = e.status === 400 || (/Gmail API 4\d\d/.test(msg) && !/Gmail API 4(01|03|29)/.test(msg));
+        if (isNet) {
+          // החיבור נותק אחרי שהבקשה יצאה — ייתכן שהמייל כן נשלח. לא לרשימת "שלח שוב" (סיכון לכפילות)
+          unknownRecipients.push(r);
+          failures.push(`${r.display_name}: החיבור נותק — לא ידוע אם נשלח`);
+          aborted = 'השליחה נעצרה: החיבור לשרת נותק. בדוק את החיבור ונסה שוב.';
+        } else {
+          failedRecipients.push(r);
+          failures.push(`${r.display_name}: ${msg}`);
+          // בעיית הרשאה/התחברות או שרת לא זמין — אין טעם להמשיך ללולאה של מאות כשלונות זהים
+          if (e.status === 401 || e.status === 403) {
+            aborted = `השליחה נעצרה: אין הרשאה לשרת המיילים (${e.status}). התחבר מחדש ונסה שוב.`;
+          } else if (!gmailRejected && (e.status === 500 || e.status === 502 || e.status === 503)) {
+            aborted = `השליחה נעצרה: שרת המיילים לא זמין (${e.status}). נסה שוב בעוד כמה דקות.`;
+          }
         }
       }
     }
@@ -2415,7 +2465,11 @@ async function _ec_sendViaGmail() {
   _ec_saveCopiesDefaults();
 
   const notSent = S.recipients.length - ok;
-  const logNote = logFail ? `\n\n⚠ ${logFail} מיילים נשלחו אך לא נרשמו בהיסטוריה (תקלת מסד).` : '';
+  let logNote = logFail ? `\n\n⚠ ${logFail} מיילים נשלחו אך לא נרשמו בהיסטוריה (תקלת מסד).` : '';
+  if (unknownRecipients.length) {
+    logNote += `\n\n❓ ${unknownRecipients.length} לא ידוע אם נשלחו (החיבור נותק באמצע): ${unknownRecipients.map(r => r.display_name).join(', ')}.\n` +
+      `לפני שליחה חוזרת אליהם — בדוק בתיקיית "נשלח" של תיבת המייל. הם לא ייכללו ב"שלח שוב רק לנכשלים".`;
+  }
   if (notSent === 0) {
     alert(`✅ נשלחו ${ok} מיילים בהצלחה!${S.testMode ? `\n\n(במצב בדיקה — כולם הלכו ל־${S.testEmail})` : ''}${logNote}`);
     EC_STATE._completed = true;
@@ -2428,6 +2482,10 @@ async function _ec_sendViaGmail() {
   if (ok > 0 && confirm(`להשאיר ברשימת הנמענים רק את ${notSent} שלא נשלח להם, כדי לשלוח להם שוב?\n\n(ביטול = הרשימה המלאה נשארת)`)) {
     EC_STATE.recipients = failedRecipients;
     EC_STATE._partialRetry = true;
+    // גם הבחירה שממנה נבנית רשימת ההורים — אחרת שינוי "העתק לסמינר" היה מחזיר את כל הרשימה
+    if (S.template.recipient_kind === 'parents') {
+      EC_STATE._parentSel = new Set(failedRecipients.filter(r => r.kind === 'parents').map(r => r.ref_id));
+    }
     _ec_renderStep();
   }
 }
@@ -2505,15 +2563,15 @@ function _ec_buildEml(r, pdfBlob, attachName) {
 // ============================================================
 
 // מייצר PDF לכל נמען ברצף; מחזיר מערך { recipient, bytes (Uint8Array), blob } או { recipient, error }.
-async function _ec_generateAllPdfsForPrint(progressCb) {
-  const slug = EC_STATE.template.slug;
+async function _ec_generateAllPdfsForPrint(progressCb, S = _ec_snapshot()) {
+  const slug = S.template.slug;
   _ec_persistLetterDefaults();  // זכור ברירות מחדל פר-מכתב גם בהדפסה
   const out = [];
-  for (let i = 0; i < EC_STATE.recipients.length; i++) {
-    const r = EC_STATE.recipients[i];
-    if (progressCb) progressCb(i + 1, EC_STATE.recipients.length, r);
+  for (let i = 0; i < S.recipients.length; i++) {
+    const r = S.recipients[i];
+    if (progressCb) progressCb(i + 1, S.recipients.length, r);
     try {
-      const blob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, short_note: EC_STATE.shortNote, extra_letter: EC_STATE.extraLetter, print_mode: true });
+      const blob = await generateLetterPDF(_ec_effectiveSlugFor(r, slug), { ...r.letter_data, short_note: S.shortNote, extra_letter: S.extraLetter, print_mode: true });
       const buf = await blob.arrayBuffer();
       out.push({ recipient: r, bytes: new Uint8Array(buf), blob });
     } catch (e) {
@@ -2549,16 +2607,22 @@ async function _ec_mergePdfBytes(pdfs) {
 async function _ec_runPrintAction(btnId, fn) {
   const btn = document.getElementById(btnId);
   if (!btn) return;
+  if (EC_STATE._sending) return;   // פעולה אחרת כבר רצה
+  if (!EC_STATE.recipients.length) { toast('אין נמענים', 'warn'); return; }
   btn.disabled = true;
   const label = btn.innerHTML;
+  // כמו בשליחה: צילום מצב + נעילת המסך — שינוי בחירה באמצע לא מערבב רשימות, ואי אפשר ללחוץ על כפתור שני
+  const S = _ec_snapshot();
+  _ec_lock(true, 'מייצר PDFים...');
   try {
     btn.textContent = '⏳ מייצר PDFים...';
-    const pdfs = await _ec_generateAllPdfsForPrint((i, n) => { btn.textContent = `מייצר ${i}/${n}...`; });
+    const pdfs = await _ec_generateAllPdfsForPrint((i, n) => { btn.textContent = `מייצר ${i}/${n}...`; _ec_lock(true, `מייצר ${i}/${n}...`); }, S);
     await fn(pdfs, btn);
   } catch (e) {
     console.error(e);
     toast('שגיאה: ' + e.message, 'warn');
   } finally {
+    _ec_lock(false);
     btn.disabled = false;
     btn.innerHTML = label;
   }
