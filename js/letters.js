@@ -3747,9 +3747,10 @@ function appendExtraLetterPage(pdf, extraText, template, data, addLetterheadPage
     drawRTL(pdf, `הורי התלמידה ${data.girl_full_name || ''}`, RIGHT_X, y, { size: 12, bold: true });
     y += 9;
   } else {
-    // seminar_initial / seminar_final
+    // seminar_initial / seminar_final / source_school
     if (data.contact_full) { drawRTL(pdf, data.contact_full, RIGHT_X, y, { size: 12, bold: true }); y += 5; }
-    if (data.seminar_name) { drawRTL(pdf, `סמינר "${data.seminar_name}"`, RIGHT_X, y, { size: 12 }); y += 5; }
+    if (data.seminar_name)          { drawRTL(pdf, `סמינר "${data.seminar_name}"`, RIGHT_X, y, { size: 12 }); y += 5; }
+    else if (data.institution_name) { drawRTL(pdf, `הנהלת ${data.institution_name}`, RIGHT_X, y, { size: 12 }); y += 5; }  // מוסד יסודי
     y += 4;
   }
   drawRTL(pdf, 'שלום וברכה,', RIGHT_X, y, { size: 12 });  y += 10;
@@ -3765,8 +3766,10 @@ function appendExtraLetterPage(pdf, extraText, template, data, addLetterheadPage
   y += 12;
 
   // חתימה — תואמת לתבנית
-  // אם אין מספיק מקום לחתימה (≥30mm) → עמוד נוסף לחתימה בלבד
-  if (y + 30 > 268) {
+  // אם אין מספיק מקום לחתימה → עמוד נוסף לחתימה בלבד.
+  // להורים ~30mm; לסמינר/מוסד החתימה כוללת "העתקים:" + עד 5 שורות (~50mm) — אחרת היא גלשה על הפוטר
+  const sigH = isParents ? 30 : 52;
+  if (y + sigH > 268) {
     addLetterheadPage(false);
     y = 65;
   }

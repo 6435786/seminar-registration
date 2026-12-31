@@ -818,8 +818,11 @@ function openPopup(id, opts = {}) {
   if (scroll) pop.style.overflowY = 'auto';
   if (popId) pop.id = popId;
   const close = () => scrim.remove();
+  // סגירה רק כשהלחיצה גם התחילה על הרקע — סימון טקסט בתוך החלון ששוחרר בחוץ לא סוגר (ולא מאבד מה שלא נשמר)
+  let downOnScrim = false;
+  scrim.onmousedown = (e) => { downOnScrim = (e.target === scrim); };
   scrim.onclick = (e) => {
-    if (e.target !== scrim) return;
+    if (e.target !== scrim || !downOnScrim) return;
     if (typeof onBackdrop === 'function') onBackdrop();
     else if (onBackdrop === 'close') close();
   };

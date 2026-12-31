@@ -78,7 +78,7 @@ async function showHistory(tab) {
       if (changes.length === 0) return `<i>שינוי טכני${girlContext}</i>${importTag}`;
       const lns = changes.slice(0, 4).map(k => {
         const label = _colLabel(k);
-        return `<span style="color:#64748b">${label}:</span> ${_esc(friendlyAuditValue(k, oldV[k]))} → <b>${_esc(friendlyAuditValue(k, newV[k]))}</b>`;
+        return `<span style="color:#64748b">${_esc(label)}:</span> ${_esc(friendlyAuditValue(k, oldV[k]))} → <b>${_esc(friendlyAuditValue(k, newV[k]))}</b>`;
       });
       if (changes.length > 4) lns.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
       return `<b>עדכון${girlContext}</b>${importTag}<br><span style="font-size:12px">${lns.join(' · ')}</span>`;
@@ -95,17 +95,17 @@ async function showHistory(tab) {
         const sem = newV.seminar_id ? semByID[newV.seminar_id] : null;
         return `<b>שיבוץ${girlContext}</b>${sem ? ' → ' + _esc(sem.name) : ''}`;
       }
-      return `<b>הוספה ב־${tn}</b>`;
+      return `<b>הוספה ב־${_esc(tn)}</b>`;
     }
     if (log.action === 'delete') {
-      return `<b>מחיקה${girlContext}</b> מ־${tn}`;
+      return `<b>מחיקה${girlContext}</b> מ־${_esc(tn)}`;
     }
-    if (changes.length === 0) return `<i>שינוי טכני ב־${tn}${girlContext}</i>`;
+    if (changes.length === 0) return `<i>שינוי טכני ב־${_esc(tn)}${girlContext}</i>`;
     const lines = changes.slice(0, 4).map(k => {
       const label = _colLabel(k);
       const before = _esc(friendlyAuditValue(k, oldV[k]));
       const after = _esc(friendlyAuditValue(k, newV[k]));
-      return `<span style="color:#64748b">${label}:</span> ${before} → <b>${after}</b>`;
+      return `<span style="color:#64748b">${_esc(label)}:</span> ${before} → <b>${after}</b>`;
     });
     if (changes.length > 4) lines.push(`<span style="color:var(--muted)">…ועוד ${changes.length - 4}</span>`);
     return `<b>שינוי${girlContext}</b><br><span style="font-size:12px">${lines.join(' · ')}</span>`;
@@ -651,23 +651,28 @@ async function addNewUser() {
   openManageUsers();
 }
 
+// בודקים שבאמת נגענו בשורה — אם מנהל אחר מחק את המשתמש בינתיים, לא להציג "✓"
+function _userRowMissing(data) { return !data || data.length === 0; }
 async function updateUserRole(email, newRole) {
-  const { error } = await sb.from('user_profiles').update({ role: newRole }).eq('email', email);
+  const { data, error } = await sb.from('user_profiles').update({ role: newRole }).eq('email', email).select('email');
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
+  if (_userRowMissing(data)) { toast('המשתמש לא נמצא — אולי נמחק בינתיים', 'warn'); openManageUsers(); return; }
   toast(`תפקיד עודכן ל־${ROLE_LABELS[newRole]} ✓`);
 }
 
 async function toggleUserActive(email, currentlyActive) {
-  const { error } = await sb.from('user_profiles').update({ is_active: !currentlyActive }).eq('email', email);
+  const { data, error } = await sb.from('user_profiles').update({ is_active: !currentlyActive }).eq('email', email).select('email');
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
+  if (_userRowMissing(data)) { toast('המשתמש לא נמצא — אולי נמחק בינתיים', 'warn'); openManageUsers(); return; }
   toast(currentlyActive ? 'המשתמש הושבת' : 'המשתמש הופעל');
   openManageUsers();
 }
 
 async function deleteUser(email) {
   if (!confirm(`למחוק את ${email} מהמערכת?\n(הוא לא יוכל להתחבר יותר)`)) return;
-  const { error } = await sb.from('user_profiles').delete().eq('email', email);
+  const { data, error } = await sb.from('user_profiles').delete().eq('email', email).select('email');
   if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
+  if (_userRowMissing(data)) { toast('המשתמש כבר לא קיים', 'warn'); openManageUsers(); return; }
   toast('המשתמש נמחק');
   openManageUsers();
 }

@@ -44,14 +44,8 @@ document.getElementById('q').addEventListener('input', () => {
   clearTimeout(_searchTimer);
   _searchTimer = setTimeout(applyFilters, 180);
 });
-document.getElementById('btn_reset').addEventListener('click', () => {
-  document.getElementById('q').value = '';
-  Object.values(FILTER_STATE).forEach(s => s.clear());
-  Object.keys(COL_FILTERS).forEach(k => COL_FILTERS[k].clear());
-  document.querySelectorAll('.ms-wrap').forEach(w => w._updateBtn && w._updateBtn());
-  renderHeader();
-  applyFilters();
-});
+// "איפוס" — אותה פונקציה כמו בנייד: מנקה גם סינון שהגיע מלחיצה על מספר בדשבורד
+document.getElementById('btn_reset').addEventListener('click', () => resetAllFilters());
 
 // מתג "הצג גם בנות בארכיון" — רק תצוגה; לא משנה ספירות/דוחות/מכתבים
 document.getElementById('chk_show_archived').addEventListener('change', (e) => {
@@ -205,8 +199,8 @@ function applyRoleVisibility() {
         top.insertBefore(editToggle, stats);
       }
 
+      // גם כפתורים שמוסתרים כרגע עוברים (למשל "+ תלמידה חדשה" שנחשף רק במצב עריכה) — אחרת הם נשארים בשורה המוסתרת
       [...bottom.children].forEach(el => {
-        if (el.style.display === 'none') return;
         if (el === editToggle) return; // כבר הועבר
         if (el.classList.contains('hdr-sep') || el.classList.contains('hdr-gap')) return;
         if (userBadge) top.insertBefore(el, userBadge);

@@ -91,7 +91,7 @@ function openColFilter(iconEl, colKey) {
     <input class="search" placeholder="חיפוש...">
     <div class="opts">
       ${allValues.map(v => `
-        <label><input type="checkbox" value="${_esc(String(v))}" ${selected.has(v) ? 'checked' : ''}>${v === EMPTY_MARKER ? '(ריק)' : _esc(String(v))}</label>
+        <label><input type="checkbox" value="${_esc(String(v))}" ${selected.has(String(v)) ? 'checked' : ''}>${v === EMPTY_MARKER ? '(ריק)' : v === true ? 'כן' : v === false ? 'לא' : _esc(String(v))}</label>
       `).join('')}
     </div>`;
 
@@ -462,13 +462,18 @@ function getFilterOptions(field) {
     const anyEmpty = ROWS.some(r => !(r._regs || []).length);
     return anyEmpty ? [EMPTY_MARKER, ...names] : names;
   }
+  // ערכים שהושבתו ברשימות אבל עדיין קיימים אצל בנות — נשארים באפשרויות, אחרת "בחר הכל" היה משמיט אותן
   if (field === 'any_response') {
     const anyEmpty = ROWS.some(r => (r._regs || []).some(reg => !reg.response));
-    return anyEmpty ? [EMPTY_MARKER, ...ENUM_RESPONSE] : ENUM_RESPONSE;
+    const retired = [...new Set(ROWS.flatMap(r => (r._regs || []).map(reg => reg.response)).filter(v => v && !ENUM_RESPONSE.includes(v)))];
+    const all = [...ENUM_RESPONSE, ...retired];
+    return anyEmpty ? [EMPTY_MARKER, ...all] : all;
   }
   if (field === 'placement_status') {
     const anyEmpty = ROWS.some(r => !r.placement_status);
-    return anyEmpty ? [EMPTY_MARKER, ...ENUM_STATUS] : ENUM_STATUS;
+    const retired = [...new Set(ROWS.map(r => r.placement_status).filter(v => v && !ENUM_STATUS.includes(v)))];
+    const all = [...ENUM_STATUS, ...retired];
+    return anyEmpty ? [EMPTY_MARKER, ...all] : all;
   }
   if (field === 'sibling_categories') {
     const anyEmpty = ROWS.some(r => !(r.sibling_categories || []).length);
@@ -515,7 +520,7 @@ function setupMultiSelect(wrap) {
       <input class="search" placeholder="חיפוש...">
       <div class="opts">
         ${opts.map(o => `
-          <label><input type="checkbox" value="${String(o).replace(/"/g,'&quot;')}" ${selected.has(o) ? 'checked' : ''}>${o || '(ריק)'}</label>
+          <label><input type="checkbox" value="${_esc(String(o))}" ${selected.has(o) ? 'checked' : ''}>${o ? _esc(String(o)) : '(ריק)'}</label>
         `).join('')}
       </div>`;
 
@@ -652,6 +657,7 @@ function filterUnplaced() {
 function resetAllFilters() {
   DASH_DRILL = null;
   document.getElementById('q').value = '';
+  const mb = document.getElementById('mb_search'); if (mb) mb.value = '';
   Object.values(FILTER_STATE).forEach(s => s.clear());
   Object.keys(COL_FILTERS).forEach(k => COL_FILTERS[k].clear());
   document.querySelectorAll('.ms-wrap').forEach(w => w._updateBtn && w._updateBtn());
@@ -664,6 +670,22 @@ function resetAllFilters() {
 // ============================================================
 
 let _editing = null; // {td, col, gid, row, originalValue}
+// שמירות רצות בזו אחר זו (לא במקביל): שמירה שנייה מהירה (למשל סטטוס מיד אחרי סמינר לבת בלי שיבוץ)
+// צריכה לראות את תוצאת הראשונה — אחרת שתיהן היו יוצרות שיבוץ חדש והשנייה הייתה נכשלת
+let _saveChain = Promise.resolve();
+
+// אחרי שמירה בתא: הסטטיסטיקות (שובצו / לא שובצו) ושורת הנייד מתעדכנות — בלי לסנן/למיין מחדש (השורה לא זזה)
+function _afterInlineSave() {
+  updateStats();
+  if (typeof updateMobileStatsBar === 'function') updateMobileStatsBar();
+}
+// התא שבו מציירים את התוצאה: אם הטבלה צוירה מחדש בינתיים (רענון חי), התא המקורי כבר לא במסמך — מוצאים את החדש
+function _liveTd(td, gid, key) {
+  if (td.isConnected) return td;
+  return document.querySelector(`tr[data-gid="${gid}"] td[data-key="${key}"]`) || td;
+}
+// אסור לדרוס תא שהמשתמש כבר פתח בו עורך חדש (⏳/✓/✗ מאוחרים היו מוחקים את ההקלדה)
+function _tdFree(td) { return !(_editing && _editing.td === td); }
 
 async function startEdit(td, gid) {
   if (_editing) {
@@ -699,12 +721,14 @@ async function startEdit(td, gid) {
         { [col.key]: currentVal }, { [col.key]: newVal });
       await refreshRow(row.id);
       const updated = ROWS.find(r => r.id === row.id) || row;
-      td.innerHTML = renderCell(col, updated);
+      const t = _liveTd(td, row.id, key);
+      if (_tdFree(t)) t.innerHTML = renderCell(col, updated);
+      _afterInlineSave();
       toast(newVal ? 'סומן ✓' : 'הסימון הוסר');
     } catch (e) {
       console.error('save failed:', e);
       toast('שגיאה: ' + (e.message || e), 'warn');
-      td.innerHTML = renderCell(col, row);
+      if (_tdFree(td)) td.innerHTML = renderCell(col, row);
     }
     return;
   }
@@ -718,12 +742,14 @@ async function startEdit(td, gid) {
       await _auditFromDesc(await saveEdit(row, col, newVal));
       await refreshRow(row.id);
       const updated = ROWS.find(r => r.id === row.id) || row;
-      td.innerHTML = renderCell(col, updated);
+      const t = _liveTd(td, row.id, key);
+      if (_tdFree(t)) t.innerHTML = renderCell(col, updated);
+      _afterInlineSave();
       toast(newVal ? 'סומן: נשלח ✓' : 'הסימון הוסר');
     } catch (e) {
       console.error('save failed:', e);
       toast('שגיאה: ' + (e.message || e), 'warn');
-      td.innerHTML = renderCell(col, row);
+      if (_tdFree(td)) td.innerHTML = renderCell(col, row);
     }
     return;
   }
@@ -812,6 +838,14 @@ async function _finishCurrent(commit) {
 
   // שומר
   td.innerHTML = `<span class="save-indicator saving">⏳</span>${renderCell(col, row)}`;
+  // ממתינים לשמירה הקודמת (אם עוד רצה) ורק אז שומרים — עם השורה הטרייה, לא זו שנלכדה בפתיחת התא
+  const run = _saveChain.catch(() => {}).then(() => _doInlineSave(td, col, row, originalValue, newValue));
+  _saveChain = run;
+  await run;
+}
+
+async function _doInlineSave(td, col, staleRow, originalValue, newValue) {
+  const row = ROWS.find(r => r.id === staleRow.id) || staleRow;
   try {
     // saveEdit מחזיר תיאור ליומן עם מזהה הרשומה האמיתית (ולא מזהה הבת) ושמות עמודות המסד
     await _auditFromDesc(await saveEdit(row, col, newValue));
@@ -839,16 +873,19 @@ async function _finishCurrent(commit) {
 
     await refreshRow(row.id);
     const updated = ROWS.find(r => r.id === row.id) || row;
-    td.innerHTML = `<span class="save-indicator ok">✓</span>${renderCell(col, updated)}`;
+    const t = _liveTd(td, row.id, col.key);
+    if (_tdFree(t)) t.innerHTML = `<span class="save-indicator ok">✓</span>${renderCell(col, updated)}`;
     setTimeout(() => {
-      if (td.parentElement) td.innerHTML = renderCell(col, updated);
+      const t2 = _liveTd(t, row.id, col.key);
+      if (t2.parentElement && _tdFree(t2)) t2.innerHTML = renderCell(col, updated);
     }, 1200);
+    _afterInlineSave();
     toast('נשמר ✓');
   } catch (e) {
     console.error('save failed:', e);
     toast('שגיאה בשמירה: ' + (e.message || e), 'warn');
-    td.innerHTML = `<span class="save-indicator err">✗</span>${renderCell(col, row)}`;
-    setTimeout(() => { td.innerHTML = renderCell(col, row); }, 2500);
+    if (_tdFree(td)) td.innerHTML = `<span class="save-indicator err">✗</span>${renderCell(col, row)}`;
+    setTimeout(() => { if (_tdFree(td)) td.innerHTML = renderCell(col, row); }, 2500);
   }
 }
 
@@ -943,6 +980,10 @@ async function refreshRow(gid) {
   const gi = DATA.girls.findIndex(g => g.id === row.id);
   if (gi >= 0 && girlRes.data) DATA.girls[gi] = girlRes.data;
   buildRows();
+  // buildRows יוצר אובייקטים חדשים; VIEW (מה שמוצג/מיוצא/נספר) עדיין מחזיק את הישן — מחליפים במקום, בלי להזיז את השורה
+  const vi = VIEW.findIndex(r => r.id === gid);
+  const fresh = ROWS.find(r => r.id === gid);
+  if (vi >= 0 && fresh) VIEW[vi] = fresh;
 }
 
 // ============================================================
@@ -1042,6 +1083,7 @@ function subscribeRealtime() {
   let reloadTimer = null;
   const pendingGirls = new Set();
   let needFull = false;
+  let needRender = false;   // נתונים כבר רועננו אבל הציור נדחה כי תא היה בעריכה
   const flush = async () => {
     // באמצע עריכת תא — לא לצייר מחדש (זה היה מוחק את העורך); לנסות שוב עוד רגע
     if (typeof _editing !== 'undefined' && _editing) { reloadTimer = setTimeout(flush, 1500); return; }
@@ -1052,6 +1094,7 @@ function subscribeRealtime() {
     try {
       if (full || ids.some(gid => !ROWS.some(r => r.id === gid))) {
         RT_STATS.full++;
+        needRender = false;
         await reloadData();
         return;
       }
@@ -1062,7 +1105,13 @@ function subscribeRealtime() {
         RT_STATS.partial++;
         if (_rtGirlSnapshot(gid) !== before) changed = true; else RT_STATS.skippedSame++;
       }
-      if (changed) { RT_STATS.rendered++; _rtAfterPartialRefresh(); }
+      if (changed) { RT_STATS.rendered++; needRender = true; }
+      if (needRender) {
+        // בזמן ההמתנה לשרת המשתמש אולי פתח תא — לא לצייר עכשיו (היה מוחק את ההקלדה), לנסות שוב עוד רגע
+        if (typeof _editing !== 'undefined' && _editing) { reloadTimer = setTimeout(flush, 1500); return; }
+        needRender = false;
+        _rtAfterPartialRefresh();
+      }
     } catch (e) {
       console.warn('realtime partial refresh failed — full reload', e);
       RT_STATS.full++;
@@ -1293,7 +1342,7 @@ function _bulkChoosePopup(title, options, allowEmpty) {
       <div style="font-weight:700; color:var(--deep); margin-bottom:12px; font-size:15px;">${title}</div>
       <select id="bulk_choose_select" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;">
         ${allowEmpty ? '<option value="">(ריק)</option>' : ''}
-        ${options.map(o => `<option value="${_esc(o)}">${o}</option>`).join('')}
+        ${options.map(o => `<option value="${_esc(o)}">${_esc(o)}</option>`).join('')}
       </select>
       <div style="display:flex; gap:8px; margin-top:14px;">
         <button class="apply-big" id="bulk_choose_ok" style="flex:1;">אישור</button>

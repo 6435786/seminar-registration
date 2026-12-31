@@ -383,7 +383,7 @@ function _dashPreds(seminarName) {
   const isPlaced = r => !!r.placement_seminar && !['עדיין לא שובץ', 'מקדמת', ''].includes(r.placement_seminar);
   if (!seminarName) {
     return {
-      registered: r => (r._regs || []).length > 0,
+      registered: r => (r._regs || []).some(x => x.seminar_id),   // רישום בלי סמינר (העדפה שנמחקה) לא נספר
       pref1:      r => !!r.pref_1,
       positive:   r => (r._regs || []).some(x => x.response === 'חיובי'),
       placed:     isPlaced,

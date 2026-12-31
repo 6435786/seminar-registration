@@ -490,6 +490,8 @@ function _rep_cellText(r, col) {
   const v = r[col.key];
   if (v == null) return '';
   if (Array.isArray(v)) return v.join(', ');
+  if (typeof v === 'boolean') return v ? 'כן' : '';          // "פניה" — לא true/false
+  if (col.key === 'parent_letter_sent_at') return _fmtDateTime(v);
   return String(v);
 }
 
@@ -612,6 +614,7 @@ async function _rep_buildPDF(sections) {
   });
 
   let totalW = naturalW.reduce((a, b) => a + b, 0);
+  let fontScale = 1;
 
   // אם רחב מדי — צמצם את ה"גמישות": מוסדות אחים והערה
   const flexibleKeys = new Set(['sibling_inst_display', 'notes', 'placement_note']);
@@ -627,14 +630,19 @@ async function _rep_buildPDF(sections) {
       });
       totalW = naturalW.reduce((a, b) => a + b, 0);
     }
-    // אם עדיין רחב — צמצם הכל פרופורציונלית
+    // אם עדיין רחב — מקטינים את הגופן (עד 70%) ואת כל העמודות באותו יחס
+    if (totalW > usableW) {
+      fontScale = Math.max(0.7, usableW / totalW);
+      for (let i = 0; i < naturalW.length; i++) naturalW[i] *= fontScale;
+      totalW = naturalW.reduce((a, b) => a + b, 0);
+    }
+    // ואם גם זה לא הספיק (הרבה מאוד עמודות) — דוחסים פרופורציונלית בלי רצפה, כדי שהטבלה לעולם לא תחרוג מהדף
     if (totalW > usableW) {
       const ratio = usableW / totalW;
-      for (let i = 0; i < naturalW.length; i++) {
-        naturalW[i] = Math.max(MIN_W, naturalW[i] * ratio);
-      }
+      for (let i = 0; i < naturalW.length; i++) naturalW[i] *= ratio;
     }
   }
+  const BODY_FS = 9 * fontScale;   // גופן הגוף אחרי ההקטנה (המדידה למעלה נעשתה ב-9)
 
   // עכשיו cols עם רוחב סופי
   const colW = naturalW;
@@ -678,7 +686,7 @@ async function _rep_buildPDF(sections) {
 
   function drawTableHeader(yTop) {
     pdf.setFont('David', 'bold');
-    pdf.setFontSize(9.5);
+    pdf.setFontSize(BODY_FS + 0.5);
     pdf.setDrawColor(30, 58, 138);
     pdf.setLineWidth(0.4);
     pdf.setFillColor(219, 234, 254);
@@ -710,7 +718,7 @@ async function _rep_buildPDF(sections) {
   function rowHeight(r) {
     let maxLines = 1;
     pdf.setFont('David', 'normal');
-    pdf.setFontSize(9);
+    pdf.setFontSize(BODY_FS);
     for (let i = 0; i < cols.length; i++) {
       const text = getCellText(r, cols[i]);
       const wrapped = wrapCell(text, colW[i] - PADDING_X * 2);
@@ -742,7 +750,7 @@ async function _rep_buildPDF(sections) {
     const totalH = dataH + noteH;
 
     pdf.setFont('David', 'normal');
-    pdf.setFontSize(9);
+    pdf.setFontSize(BODY_FS);
 
     // === רקע ה"בלוק" (data + note): שיבוץ בהסכמה → ירוק; אחרת → zebra ===
     const placedConsent = r.placement_status === 'שיבוץ בהסכמה';
@@ -1124,7 +1132,9 @@ function arrangeResponsiveHeader() {
 
 async function doLogout() {
   if (!confirm('להתנתק מהמערכת?')) return;
-  await sb.auth.signOut();
+  // גם בחיבור גרוע / שגיאת שרת — מנקים את ההתחברות המקומית, שבמחשב משותף לא יישארו מחוברים
+  try { await sb.auth.signOut(); } catch (e) { console.warn('signOut failed:', e); }
+  try { Object.keys(localStorage).filter(k => k.startsWith('sb-')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   window.location.href = './login.html';
 }
 

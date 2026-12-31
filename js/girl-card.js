@@ -344,8 +344,8 @@ function renderModalBody() {
         ${fld('שם', 'first_name', r.first_name)}
         ${fld('ת.ז', 'national_id', r.national_id)}
         ${fld('יסודי', 'source_school_id', r.source_school_id, { type: 'source_school' })}
-        <label>סמל יסודי</label><div class="readonly${!r.source_school_code ? ' empty' : ''}">${r.source_school_code || '—'}</div>
-        <label>קבוצה</label><div class="readonly${!r.sector_bucket ? ' empty' : ''}">${r.sector_bucket || '—'}</div>
+        <label>סמל יסודי</label><div class="readonly${!r.source_school_code ? ' empty' : ''}">${_esc(r.source_school_code) || '—'}</div>
+        <label>קבוצה</label><div class="readonly${!r.sector_bucket ? ' empty' : ''}">${_esc(r.sector_bucket) || '—'}</div>
         ${fld('שיוך', 'sector', r.sector, { type: 'enum', values: ENUM_AFFILIATION })}
         ${fld('קהילה', 'community', r.community)}
         ${fld('רחוב', 'address_street', r.address_street)}
@@ -379,7 +379,7 @@ function renderModalBody() {
         <label>הערה</label>
         ${editable
           ? `<textarea data-field="notes" rows="2" style="grid-column: 2 / -1; width:100%; padding:5px 9px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; background:white; resize:vertical;">${r.notes || ''}</textarea>`
-          : `<div class="readonly${!r.notes ? ' empty' : ''}" style="grid-column: 2 / -1; white-space:pre-wrap;">${r.notes || '—'}</div>`}
+          : `<div class="readonly${!r.notes ? ' empty' : ''}" style="grid-column: 2 / -1; white-space:pre-wrap;">${_esc(r.notes) || '—'}</div>`}
       </div>
     `)}
 
@@ -461,6 +461,8 @@ async function saveModal() {
 // ניקוי שדה של בת לפני שמירה: טלפון → _normPhone; טקסט (חוץ מהערה) → _cleanText
 function _cleanGirlField(k, v) {
   if (/_phone$/.test(k)) return _normPhone(v);
+  // מזהה מוסד מגיע מה-select כטקסט ("12") — ביומן ובביטול הוא חייב להיות מספר כמו בשאר המערכת
+  if (k === 'source_school_id') return (v === '' || v == null) ? null : Number(v);
   if (k === 'national_id' || /_national_id$/.test(k)) return _normNid(v);
   if (typeof v === 'string' && k !== 'notes') return _cleanText(v) || null;
   return v;
@@ -618,7 +620,7 @@ async function reloadData() {
   applyFilters();
   // אם הדשבורד פתוח — רענן אותו
   if (document.body.classList.contains('view-dashboard')) {
-    DASH.data = VIEW.slice();
+    DASH.data = DASH.showAll ? ROWS.slice() : VIEW.slice();   // "הצג הכל" נשאר גם אחרי רענון מלא
     renderDashboard();
   }
 }
