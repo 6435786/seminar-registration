@@ -185,7 +185,9 @@ async function _processImportFile(rawRows, filename) {
     const row = { _xlsxRow: xlsxRowNum };
     for (const col of GIRLS_IMPORT_COLS) {
       const v = norm(r[headerToColIdx[col.header]]);
-      row[col.dbField] = col.validate === 'phone' ? _normPhone(v) : v;
+      // ת.ז. (בת/אם/אב): ספרות בלבד + ריפוד באפסים ל-9 — כמו בכרטיס ובטעינת המקור, אחרת הבת לא תימצא במסד
+      row[col.dbField] = col.validate === 'phone' ? _normPhone(v)
+        : (/national_id$/.test(col.dbField) ? (_normNid(v) || '') : v);
     }
 
     // 1. שדות חובה
@@ -197,18 +199,12 @@ async function _processImportFile(rawRows, filename) {
     // ת.ז. שמתחילה ב־15 = מספר תושב/דרכון, לא לבדוק כלל
     // ת.ז. רגילה: ספרת ביקורת = אזהרה (לא חוסם) כדי לאפשר בעלי דרכון אחרים
     const nidRaw = row.national_id;
-    const isResidentNumber = /^15/.test(nidRaw);
-    if (!isResidentNumber) {
-      if (!isValidIsraeliId(nidRaw)) {
-        warnings.push({ row: xlsxRowNum, msg: `ת.ז. לא תקינה (ייתכן מספר דרכון): ${nidRaw}` });
-      } else {
-        // נירמול: ריפוד באפסים מובילים אם 8 ספרות
-        const padded = nidRaw.padStart(9, '0');
-        if (padded !== nidRaw) {
-          warnings.push({ row: xlsxRowNum, msg: `ת.ז. רופדה ב־0 בהתחלה: ${nidRaw} → ${padded}` });
-        }
-        row.national_id = padded;
-      }
+    const nidOrig = norm(r[headerToColIdx['ת.ז.']]);
+    if (nidOrig !== nidRaw) warnings.push({ row: xlsxRowNum, msg: `ת.ז. נורמלה: ${nidOrig} → ${nidRaw}` });
+    // מספר תושב/דרכון = 10 ספרות שמתחיל ב-15 — לא בודקים ספרת ביקורת
+    const isResidentNumber = /^15\d{8}$/.test(nidRaw);
+    if (!isResidentNumber && !isValidIsraeliId(nidRaw)) {
+      warnings.push({ row: xlsxRowNum, msg: `ת.ז. לא תקינה (ייתכן מספר דרכון): ${nidRaw}` });
     }
 
     // 3. כפילות ת.ז. בתוך הקובץ
@@ -700,8 +696,15 @@ async function _executeImport() {
   const { data, error } = await sb.rpc('import_girls_bulk', { p_changes: payload });
 
   if (error) {
+    // הייבוא נכשל — מחזירים לארכיון את מי שהוחזרה בשלב המקדים, כדי שהמצב יישאר כפי שהיה
+    if (selRestore.length) {
+      const ids = selRestore.map(r => r.dbRow.id);
+      const { error: reErr } = await sb.from('girls')
+        .update({ is_archived: true, archived_at: new Date().toISOString(), archived_reason: 'ייבוא נכשל — הוחזרה לארכיון' }).in('id', ids);
+      if (!reErr) for (const r of selRestore) await auditLog('girls', r.dbRow.id, 'import_archive', { is_archived: false }, { is_archived: true });
+    }
     if (execBtn) { execBtn.disabled = false; execBtn.style.opacity = '1'; execBtn.textContent = '✓ אשר וביצע'; }
-    toast('שגיאה בייבוא: ' + error.message, 'warn');
+    toast('שגיאה בייבוא: ' + error.message + ' — לא בוצע שינוי', 'warn');
     return;
   }
 
@@ -799,6 +802,13 @@ async function saveListField(table, id, field, newValue, oldValue) {
   const tabDef = LIST_TABS.find(t => t.table === table);
   const isEntity = tabDef.isEntity;
 
+  // ערך הרשימה / שם הישות הם חובה — ריקון היה מוחק את הערך מכל הבנות לפני שהשמירה נכשלת
+  if (newValue === '' && (field === 'value' || field === 'name')) {
+    toast('אי אפשר להשאיר ערך ריק — למחיקה השתמש בכפתור המחיקה', 'warn');
+    renderManageLists();
+    return;
+  }
+
   // בדיקת כפילות (רק אם זהו שדה עם ערך ייחודי — value ברשימות, או name+code בישויות)
   const newVal = newValue === '' ? null : newValue;
   if (!isEntity && field === 'value') {
@@ -811,12 +821,14 @@ async function saveListField(table, id, field, newValue, oldValue) {
         `והפריט הנוכחי יימחק.\n\nלאחד?`
       );
       if (!mergeConfirm) { renderManageLists(); return; }
-      // Merge: move references, delete item
+      // Merge: move references, delete item — כל שלב נבדק; כישלון עוצר לפני המחיקה
       if (tabDef.usedIn && oldValue) {
-        await sb.from(tabDef.usedIn.table).update({ [tabDef.usedIn.field]: newValue }).eq(tabDef.usedIn.field, oldValue);
+        const { error: mvErr } = await sb.from(tabDef.usedIn.table).update({ [tabDef.usedIn.field]: newValue }).eq(tabDef.usedIn.field, oldValue);
+        if (mvErr) { toast('שגיאה בהעברת הרשומות: ' + mvErr.message + ' — לא אוחד', 'warn'); renderManageLists(); return; }
       }
-      await sb.from(table).delete().eq('id', id);
-      toast(`אוחד עם "${newValue}" ✓`);
+      const { error: delErr } = await sb.from(table).delete().eq('id', id);
+      if (delErr) { toast('הרשומות הועברו אך הפריט הישן לא נמחק: ' + delErr.message, 'warn'); }
+      else toast(`אוחד עם "${newValue}" ✓`);
       await loadLookupLists();
       await renderManageLists();
       await reloadData();
@@ -824,14 +836,19 @@ async function saveListField(table, id, field, newValue, oldValue) {
     }
   }
 
+  // עדכון הפריט עצמו — קודם. רק אם הצליח, מעדכנים את ההפניות (אחרת ערך שגוי היה מתפשט לכל הבנות)
+  const { error } = await sb.from(table).update({ [field]: newVal }).eq('id', id);
+  if (error) { toast('שגיאה: ' + error.message, 'warn'); renderManageLists(); return; }
+
   // CASCADE: ערך שינוי ברשימה → עדכון הפניות בטבלה הראשית
   if (!isEntity && field === 'value' && tabDef.usedIn && oldValue) {
-    const { count } = await sb.from(tabDef.usedIn.table).select('*', { count: 'exact', head: true })
+    const { count, error: cntErr } = await sb.from(tabDef.usedIn.table).select('*', { count: 'exact', head: true })
       .eq(tabDef.usedIn.field, oldValue);
-    if (count) {
+    if (cntErr) { toast('הערך שונה, אך בדיקת הרשומות המשתמשות בו נכשלה: ' + cntErr.message, 'warn'); }
+    else if (count) {
       const { error: upErr } = await sb.from(tabDef.usedIn.table).update({ [tabDef.usedIn.field]: newValue })
         .eq(tabDef.usedIn.field, oldValue);
-      if (upErr) { toast('שגיאה בעדכון הפניות: ' + upErr.message, 'warn'); return; }
+      if (upErr) { toast(`הערך שונה, אך ${count} רשומות עדיין מצביעות על "${oldValue}": ` + upErr.message, 'warn'); }
     }
   }
 
@@ -839,13 +856,10 @@ async function saveListField(table, id, field, newValue, oldValue) {
   if (table === 'source_schools' && field === 'name') {
     const { data: item } = await sb.from(table).select('institution_code').eq('id', id).single();
     if (item && item.institution_code) {
-      await sb.from('siblings').update({ institution_name: newValue }).eq('institution_code', item.institution_code).eq('season_id', CURRENT_SEASON_ID);
+      const { error: sibErr } = await sb.from('siblings').update({ institution_name: newValue }).eq('institution_code', item.institution_code).eq('season_id', CURRENT_SEASON_ID);
+      if (sibErr) toast('שם המוסד שונה, אך עדכון רשימת האחים נכשל: ' + sibErr.message, 'warn');
     }
   }
-
-  // עדכון הפריט עצמו
-  const { error } = await sb.from(table).update({ [field]: newVal }).eq('id', id);
-  if (error) { toast('שגיאה: ' + error.message, 'warn'); return; }
 
   toast('עודכן ✓');
   await loadLookupLists();
@@ -891,7 +905,8 @@ async function deleteListRow(table, id) {
     const fkTables = table === 'seminars' ? ['registrations', 'placements'] : ['girls'];
     let totalUse = 0;
     for (const ft of fkTables) {
-      const { count } = await sb.from(ft).select('*', { count: 'exact', head: true }).eq(fkField, id);
+      const { count, error: cntErr } = await sb.from(ft).select('*', { count: 'exact', head: true }).eq(fkField, id);
+      if (cntErr) { toast('בדיקת השימוש נכשלה: ' + cntErr.message + ' — לא נמחק', 'warn'); return; }
       totalUse += count || 0;
     }
     if (totalUse > 0) {
@@ -948,9 +963,10 @@ async function sortListAlpha(table) {
 
 
 async function deleteListItemWithMove(table, id, usedIn, value) {
-  // ספור שימוש
-  const { count } = await sb.from(usedIn.table).select('*', { count: 'exact', head: true })
+  // ספור שימוש — אם הספירה נכשלה לא מניחים "לא בשימוש"
+  const { count, error: cntErr } = await sb.from(usedIn.table).select('*', { count: 'exact', head: true })
     .eq(usedIn.field, value);
+  if (cntErr) { toast('בדיקת השימוש נכשלה: ' + cntErr.message + ' — לא נמחק', 'warn'); return; }
   if (!count) {
     if (!confirm(`למחוק "${value}"? לא בשימוש באף רשומה.`)) return;
     const { error } = await sb.from(table).delete().eq('id', id);
@@ -1079,6 +1095,12 @@ function _findStudentsHeaderRow(rows) {
 async function processLoadStudents(rows, filename, mode, opts = {}) {
   const skipConfirm = !!opts.skipConfirm;
   const headerRow = _findStudentsHeaderRow(rows);
+  // וידוא שזה באמת קובץ משרד החינוך (18 עמודות לפי סדר) ולא קובץ "ייבוא בנות" — הסדר שונה והשמות היו מתחלפים
+  const hdr = (rows[headerRow] || []).map(c => String(c || '').trim());
+  const hdrOk = (hdr[1] || '').includes('משפחה') && (hdr[2] || '').includes('פרטי') && (hdr[4] || '').includes('סמל');
+  if (!hdrOk) {
+    throw new Error('זה לא נראה כמו קובץ התלמידות של משרד החינוך (צפוי: מספר זהות | משפחה | פרטי | תאריך לידה | סמל מוסד | ...). אם זה קובץ "ייבוא בנות" — השתמש במסך ייבוא בנות.');
+  }
   const dataRows = rows.slice(headerRow + 1).filter(r => r.some(c => String(c).trim()));
 
   if (!dataRows.length) throw new Error('הקובץ ריק');
@@ -1114,7 +1136,7 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
 
   // מפתח מוסד — סמל מוסד בלבד. אם אין סמל, נופלים לשם.
   const schoolKey = (code, name) => code ? `code:${code}` : `name:${name || ''}`;
-  const { data: existingSchools } = await sb.from('source_schools').select('id,name,institution_code').eq('season_id', CURRENT_SEASON_ID);
+  const existingSchools = await _fetchAllPaged(() => sb.from('source_schools').select('id,name,institution_code').eq('season_id', CURRENT_SEASON_ID));
   const schoolMap = {};
   (existingSchools || []).forEach(s => { schoolMap[schoolKey(s.institution_code, s.name)] = s.id; });
 
@@ -1130,7 +1152,8 @@ async function processLoadStudents(rows, filename, mode, opts = {}) {
   });
 
   // אישור + מסלול לפי mode
-  const { data: existingGirls } = await sb.from('girls').select('id,national_id').eq('season_id', CURRENT_SEASON_ID);
+  // שליפה בדפים — שליפה רגילה נעצרת ב-1000 שורות, ויש יותר בנות מזה
+  const existingGirls = await _fetchAllPaged(() => sb.from('girls').select('id,national_id').eq('season_id', CURRENT_SEASON_ID));
   const girlMap = {};
   (existingGirls || []).forEach(g => { girlMap[g.national_id] = g.id; });
 
@@ -1284,7 +1307,9 @@ async function processLoadSiblings(rows, filename) {
   const nids = [...map.keys()];
   if (!nids.length) { toast('אין שורות תקינות', 'warn'); return; }
 
-  const { data: girlsData } = await sb.from('girls').select('id,national_id').eq('season_id', CURRENT_SEASON_ID).in('national_id', nids);
+  // כל בנות העונה בדפים (ולא .in עם 1000 ת.ז. בכתובת) — ההתאמה נעשית כאן
+  const nidSet = new Set(nids);
+  const girlsData = (await _fetchAllPaged(() => sb.from('girls').select('id,national_id').eq('season_id', CURRENT_SEASON_ID))).filter(g => nidSet.has(g.national_id));
   const girlByNid = {};
   (girlsData || []).forEach(g => { girlByNid[g.national_id] = g.id; });
 
@@ -1317,7 +1342,7 @@ async function processLoadSiblings(rows, filename) {
   }
 
   // מוסדות שכבר קיימים בעונה הנוכחית — מפתח לפי סמל מוסד (אם אין, לפי שם)
-  const { data: existingSchools } = await sb.from('source_schools').select('id,name,institution_code,sector').eq('season_id', CURRENT_SEASON_ID);
+  const existingSchools = await _fetchAllPaged(() => sb.from('source_schools').select('id,name,institution_code,sector').eq('season_id', CURRENT_SEASON_ID));
   const schoolKey = (code, name) => code ? `code:${code}` : `name:${name || ''}`;
   const schoolKeys = new Set();
   (existingSchools || []).forEach(s => schoolKeys.add(schoolKey(s.institution_code, s.name)));

@@ -202,6 +202,11 @@ function openAddModal() {
 
 function toggleModalEdit() {
   if (!CURRENT_MODAL) return;
+  // יציאה ממצב עריכה עם שינויים שלא נשמרו — הם מתבטלים (אחרת היו נשמרים בשקט בשמירה הבאה)
+  if (CURRENT_MODAL.editing && Object.keys(CURRENT_MODAL.pending).length) {
+    if (!confirm('יש שינויים שלא נשמרו. לבטל אותם?')) return;
+    CURRENT_MODAL.pending = {};
+  }
   CURRENT_MODAL.editing = !CURRENT_MODAL.editing;
   renderModalBody();
 }
@@ -428,6 +433,11 @@ async function saveModal() {
     }
   }
 
+  // נטרול כפתור השמירה בזמן השמירה — לחיצה כפולה הייתה יוצרת שגיאת כפילות / תיעוד כפול
+  if (CURRENT_MODAL._saving) return;
+  CURRENT_MODAL._saving = true;
+  const saveBtn = document.querySelector('#modal_body .save-btn');
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.6'; }
   try {
     if (isNew) {
       await _createNewGirl(pending);
@@ -441,6 +451,10 @@ async function saveModal() {
   } catch (e) {
     console.error(e);
     toast('שגיאה: ' + (e.message || e), 'warn');
+    if (CURRENT_MODAL) CURRENT_MODAL._saving = false;
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.style.opacity = '1'; }
+    // אם הבת כבר נוספה — הכרטיס יוצר לא רלוונטי יותר
+    if (isNew && /התלמידה נוספה/.test(e.message || '')) { await reloadData(); closeModal(); }
   }
 }
 
@@ -465,9 +479,14 @@ async function _createNewGirl(pending) {
   girlRow.season_id = CURRENT_SEASON_ID;
   const { data: newGirl, error } = await sb.from('girls').insert(girlRow).select().single();
   if (error) throw error;
-  // אם יש רישומים/שיבוצים ב־pending — נוסיף גם
-  await _saveRegAndPlacement(newGirl.id, pending);
+  // התיעוד מיד אחרי ההוספה — אם הרישום/השיבוץ ייכשלו, הבת כבר קיימת ותופיע בהיסטוריה
   await auditLog('girls', newGirl.id, 'insert', null, girlRow);
+  // אם יש רישומים/שיבוצים ב־pending — נוסיף גם
+  try {
+    await _saveRegAndPlacement(newGirl.id, pending);
+  } catch (e) {
+    throw new Error('התלמידה נוספה, אך שמירת הרישום/השיבוץ נכשלה: ' + (e.message || e) + '. פתח את הכרטיס שלה והשלם.');
+  }
 }
 
 async function _applyModalChanges(row, pending) {

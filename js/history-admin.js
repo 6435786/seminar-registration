@@ -296,6 +296,20 @@ function triggerRestore() {
         alert('הקובץ לא תקין — חסרים שדות backup_version או tables');
         return;
       }
+      // בדיקות לפני כל מחיקה: כל הטבלאות שמשוחזרות חייבות להיות רשימות תקינות בלי מזהים כפולים
+      const problems = [];
+      for (const t of RESTORE_TABLES) {
+        const rows = backup.tables[t];
+        if (rows === undefined) { problems.push(`הטבלה "${t}" חסרה בקובץ`); continue; }
+        if (!Array.isArray(rows)) { problems.push(`הטבלה "${t}" לא נשמרה כראוי בגיבוי (${rows && rows.error ? rows.error : 'לא רשימה'})`); continue; }
+        const ids = rows.map(r => r.id).filter(v => v != null);
+        if (new Set(ids).size !== ids.length) problems.push(`הטבלה "${t}" מכילה מזהים כפולים`);
+      }
+      if (!Array.isArray(backup.tables.girls) || backup.tables.girls.length === 0) problems.push('אין תלמידות בקובץ');
+      if (problems.length) {
+        alert('❌ השחזור בוטל — הקובץ לא בטוח לשחזור:\n\n• ' + problems.join('\n• ') + '\n\nשום דבר לא נמחק.');
+        return;
+      }
       const totalRecords = Object.values(backup.tables)
         .filter(t => Array.isArray(t))
         .reduce((s, t) => s + t.length, 0);
@@ -320,21 +334,19 @@ function triggerRestore() {
   });
 }
 
+// הטבלאות שהשחזור מחליף (סדר ההכנסה; המחיקה בסדר הפוך). seasons, משתמשים, היסטוריה, תבניות, אנשי קשר,
+// יומן שליחה, תצוגות והעדפות — לא נמחקים בשחזור (הם בגיבוי לצורך שחזור ידני במקרה הצורך).
+const RESTORE_TABLES = [
+  'list_categories', 'list_statuses', 'list_responses',
+  'list_affiliations', 'list_institution_categories',
+  'source_schools', 'seminars',
+  'girls', 'registrations', 'placements', 'siblings',
+];
+
 async function doRestore(backup) {
   toast('מוחק נתונים נוכחיים...');
-  const deleteOrder = [
-    'siblings', 'placements', 'registrations', 'girls',
-    'source_schools', 'seminars',
-    'list_categories', 'list_statuses', 'list_responses',
-    'list_affiliations', 'list_institution_categories',
-    // seasons נשמרת — לא נוגעים
-  ];
-  const insertOrder = [
-    'list_categories', 'list_statuses', 'list_responses',
-    'list_affiliations', 'list_institution_categories',
-    'source_schools', 'seminars',
-    'girls', 'registrations', 'placements', 'siblings',
-  ];
+  const deleteOrder = RESTORE_TABLES.slice().reverse();
+  const insertOrder = RESTORE_TABLES;
 
   try {
     for (const t of deleteOrder) {
@@ -361,7 +373,8 @@ async function doRestore(backup) {
     }
 
     toast('מאפס מזהים אוטומטיים...');
-    await sb.rpc('reset_all_sequences');
+    const { error: seqErr } = await sb.rpc('reset_all_sequences');
+    if (seqErr) alert('השחזור הושלם, אך איפוס המזהים האוטומטיים נכשל: ' + seqErr.message + '\nהוספת רשומות חדשות עלולה להיכשל עד שזה יתוקן.');
 
     toast(`✓ שחזור הושלם: ${added.toLocaleString('he-IL')} רשומות. המסך יתרענן...`);
     setTimeout(() => location.reload(), 2000);
@@ -375,14 +388,18 @@ async function backupAllData() {
   if (!confirm('להוריד גיבוי מלא של כל הנתונים?\n\nהקובץ יכלול את כל הטבלאות כ־JSON, ניתן לשחזור עתידי. ניתן לשמור את הקובץ ב־Google Drive, Dropbox או כל מקום בטוח.')) return;
 
   toast('אוסף נתונים... זה לוקח כמה שניות');
+  // כל הטבלאות. user_profiles ממוינת לפי email (ה-id שלה יכול להיות ריק), app_settings לפי key, השאר לפי id
   const tables = [
     'seasons',
     'girls', 'registrations', 'placements', 'siblings',
     'seminars', 'source_schools',
     'list_categories', 'list_statuses', 'list_responses',
     'list_affiliations', 'list_institution_categories',
+    'contacts', 'form_templates', 'app_settings',
+    'email_send_log', 'saved_views', 'report_preferences',
     'user_profiles', 'audit_log',
   ];
+  const ORDER_KEY = { user_profiles: 'email', app_settings: 'key' };
 
   const backup = {
     backup_version: 1,
@@ -398,8 +415,10 @@ async function backupAllData() {
       let all = [];
       let from = 0;
       const pageSize = 1000;
+      const orderKey = ORDER_KEY[t] || 'id';
       while (true) {
-        const { data, error } = await sb.from(t).select('*').range(from, from + pageSize - 1);
+        // מיון קבוע — בלי זה דף עלול לדלג על שורה או להכפיל אותה
+        const { data, error } = await sb.from(t).select('*').order(orderKey, { ascending: true }).range(from, from + pageSize - 1);
         if (error) throw error;
         if (!data || !data.length) break;
         all = all.concat(data);
@@ -409,8 +428,10 @@ async function backupAllData() {
       backup.tables[t] = all;
       totalRows += all.length;
     } catch (e) {
+      // טבלה אחת שנכשלה = גיבוי לא שלם. לא מורידים קובץ חלקי שנראה תקין (שחזור ממנו היה מוחק את הטבלה הזו)
       console.error(`Backup ${t}:`, e);
-      backup.tables[t] = { error: e.message };
+      alert(`❌ הגיבוי בוטל: קריאת הטבלה "${t}" נכשלה (${e.message}).\nנסה שוב בעוד רגע.`);
+      return;
     }
   }
 

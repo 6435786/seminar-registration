@@ -737,8 +737,11 @@ async function startEdit(td, gid) {
   let control;
   if (col.edit.type === 'enum') {
     control = document.createElement('select');
+    // ערך נוכחי שכבר לא ברשימה (הושבת) — נשאר כאפשרות, אחרת לחיצה ויציאה היו מוחקות אותו
+    const vals = col.edit.values.slice();
+    if (originalValue && !vals.includes(originalValue)) vals.unshift(originalValue);
     const opts = ['<option value=""></option>']
-      .concat(col.edit.values.map(v => `<option value="${_esc(v)}" ${v===originalValue?'selected':''}>${_esc(v)}</option>`));
+      .concat(vals.map(v => `<option value="${_esc(v)}" ${v===originalValue?'selected':''}>${_esc(v)}</option>`));
     control.innerHTML = opts.join('');
   } else if (col.edit.type === 'seminar') {
     control = document.createElement('select');
@@ -755,6 +758,11 @@ async function startEdit(td, gid) {
     control.innerHTML = '<option value=""></option>'
       + `<optgroup label="יסודיים">${elem.map(opt).join('')}</optgroup>`
       + (rest.length ? `<optgroup label="שאר המוסדות">${rest.map(opt).join('')}</optgroup>` : '');
+  } else if (key === 'notes' || /notes$/.test(col.edit.dbField || '')) {
+    // הערות — תיבת טקסט רב-שורתית, אחרת שורות ההערה היו נדחסות לשורה אחת בשמירה
+    control = document.createElement('textarea');
+    control.rows = 2;
+    control.value = originalValue;
   } else {
     control = document.createElement('input');
     control.type = 'text';
@@ -778,7 +786,8 @@ async function startEdit(td, gid) {
   // אירועים
   control.addEventListener('blur', () => _finishCurrent(true));
   control.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter')  { e.preventDefault(); _finishCurrent(true); }
+    // בהערה (תיבה רב-שורתית) Shift+Enter = שורה חדשה; Enter לבד = שמירה
+    if (e.key === 'Enter' && !(e.shiftKey && control.tagName === 'TEXTAREA')) { e.preventDefault(); _finishCurrent(true); }
     if (e.key === 'Escape') { e.preventDefault(); _finishCurrent(false); }
     // Tab — שומר את העריכה ומאפשר ל־Tab לעבור הלאה (במקום לבטל בשקט)
     if (e.key === 'Tab')    { _finishCurrent(true); }
@@ -879,6 +888,7 @@ async function saveEdit(row, col, newValue) {
   }
   if (e.table === 'girls') {
     if (/_phone$/.test(e.dbField)) newValue = _normPhone(newValue);
+    else if (/national_id$/.test(e.dbField)) newValue = _normNid(newValue);
     else if (typeof newValue === 'string' && e.dbField !== 'notes') newValue = _cleanText(newValue) || null;
     const oldVal = row[e.dbField] ?? null;
     await _dbUpdate('girls', row.id, { [e.dbField]: newValue });

@@ -250,7 +250,7 @@ async function renderManageLists() {
         if (editing && !f.readonly) {
           cells.push(`<td class="val-cell editing" style="text-align:center;">
             <input type="checkbox" ${checked ? 'checked' : ''}
-              onchange="saveListField('${tab.table}', ${item.id}, '${f.key}', this.checked, ${!checked})"
+              onchange="saveListField('${tab.table}', ${item.id}, '${f.key}', this.checked, ${checked})"
               style="width:18px; height:18px; cursor:pointer;">
           </td>`);
         } else {
@@ -502,6 +502,9 @@ function openImportDialog(table, rows, filename) {
 
 async function executeImport(table, records, mode) {
   const tab = LIST_TABS.find(t => t.table === table);
+  // סוגי השדות — שורה חדשה: תיבת סימון ריקה נשמרת כ"לא" (ולא null)
+  const _fieldType = {};
+  tab.fields.forEach(f => { _fieldType[f.key] = f.type; });
   let added = 0, updated = 0, skipped = 0, removed = 0;
   const failed = [];  // שורות שנכשלו (עדכון/הוספה) — מדווחות בסוף
 

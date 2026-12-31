@@ -236,7 +236,8 @@ async function loadAll(table, columns = '*') {
   const pageSize = 1000;
   let from = 0;
   while (true) {
-    let q = sb.from(table).select(columns).range(from, from + pageSize - 1);
+    // מיון קבוע לפי id — בלי זה הדפים עלולים לדלג על שורה או להכפיל אותה אם מישהו כותב באמצע
+    let q = sb.from(table).select(columns).order('id', { ascending: true }).range(from, from + pageSize - 1);
     if (SEASONED_TABLES.has(table) && CURRENT_SEASON_ID) {
       q = q.eq('season_id', CURRENT_SEASON_ID);
     }
@@ -635,15 +636,18 @@ async function _auditFromDesc(desc, actionOverride) {
 
 async function auditLog(table_name, record_id, action, old_value, new_value) {
   try {
-    await sb.from('audit_log').insert({
+    const { error } = await sb.from('audit_log').insert({
       table_name, record_id, action,
       old_value: old_value ? JSON.parse(JSON.stringify(old_value)) : null,
       new_value: new_value ? JSON.parse(JSON.stringify(new_value)) : null,
       user_id: CURRENT_USER && CURRENT_USER.id ? CURRENT_USER.id : null,
       season_id: CURRENT_SEASON_ID,
     });
+    if (error) throw error;
   } catch (e) {
+    // השינוי עצמו כבר נשמר — רק התיעוד נכשל. לא עוצרים, אבל גם לא שותקים.
     console.error('audit log failed:', e);
+    toast('השינוי נשמר, אך הרישום בהיסטוריה נכשל', 'warn');
   }
 }
 
